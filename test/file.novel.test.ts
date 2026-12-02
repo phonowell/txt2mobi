@@ -21,6 +21,7 @@ beforeEach(() => {
     isExist,
     rename,
   }))
+  vi.doMock('../src/utils/novel.js', () => ({ listNovelFiles: glob }))
   vi.resetModules()
   vi.clearAllMocks()
 })
@@ -81,13 +82,13 @@ describe('file utils - cleanNovelNames', () => {
     expect(baseName?.length).toBeLessThanOrEqual(120)
   })
 
-  it('should not append duplicated txt extension', async () => {
-    glob.mockResolvedValue(['/mock/novel/[番外]测试书.txt'])
+  it.each(['.txt', '.MD'])('清理名称时保留 %s 后缀', async (extension) => {
+    glob.mockResolvedValue([`/mock/novel/[番外]测试书${extension}`])
     const fileUtils = await import('../src/utils/file.js')
     await fileUtils.cleanNovelNames(mockConfig)
 
     const targetName = rename.mock.calls.at(0)?.[1]
-    expect(targetName).toBe('测试书.txt')
+    expect(targetName).toBe(`测试书${extension}`)
   })
 
   it('should avoid collisions by appending a numeric suffix', async () => {

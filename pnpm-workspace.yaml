@@ -3,3 +3,5 @@ allowBuilds:
   unrs-resolver: true
 overrides:
   esbuild: ^0.28.1
+  minimatch@10: ^11.0.8
+  terser: ^5.51.3

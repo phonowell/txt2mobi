@@ -1,4 +1,6 @@
 // 图片处理相关
+import { join } from 'node:path'
+
 import { getBasename, glob, runConcurrent, write } from 'fire-keeper'
 import { Jimp } from 'jimp'
 
@@ -26,7 +28,7 @@ const buildImageHtml = async (config: Config, imagePath: string) => {
 
 export const processImages = async (config: Config, source: string) => {
   const basename = getBasename(source)
-  const target = `${config.temp}/${basename}.html`
+  const target = join(config.temp, `${basename}.html`)
 
   const imagePaths = sortByBasename(
     await glob(`${source}/*.{jpg,jpeg,JPG,JPEG,png,PNG}`),
@@ -39,6 +41,6 @@ export const processImages = async (config: Config, source: string) => {
   )
 
   const content = HTML_TEMPLATE.replace('{{content}}', htmlElements.join('\n'))
-  await write(target, content)
+  await write(target, content, { echo: false })
   return target
 }

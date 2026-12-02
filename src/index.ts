@@ -1,19 +1,53 @@
 #!/usr/bin/env node
 
-import { run } from 'fire-keeper'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 
 import { loadConfig } from './core/config.js'
-import { convertManga, convertNovel } from './core/converter.js'
-import { cleanTempDir, removeOrphaned } from './utils/file.js'
+import { convertBooks } from './core/converter.js'
+import { removeOrphaned } from './utils/file.js'
 import { validateEnv } from './utils/kindle.js'
 
-run(async () => {
+const reportError = (error: unknown) => {
+  if (error instanceof AggregateError && error.errors.length) {
+    for (const cause of error.errors) reportError(cause)
+    return
+  }
+  const message = error instanceof Error ? error.message : String(error)
+  console.error(`✗ ${message.replace(/\s*[\r\n]+\s*/g, ' ')}`)
+}
+
+const main = async () => {
   const config = await loadConfig()
+  await validateEnv(config)
 
-  if (!(await validateEnv(config))) return
+  await mkdir(config.temp, { recursive: true })
+  const temp = await mkdtemp(join(config.temp, 'run-'))
+  const summary: string[] = []
+  try {
+    const { synced, existing, empty, errors } = await convertBooks({
+      ...config,
+      temp,
+    })
+    summary.push(`新增 ${synced}`, `已存在 ${existing}`)
+    if (empty) summary.push(`无内容 ${empty}`)
+    if (errors.length) {
+      process.exitCode = 1
+      for (const error of errors) reportError(error)
+      summary.push(`错误 ${errors.length}`)
+    } else {
+      const removed = await removeOrphaned(config)
+      if (removed) summary.push(`清理 ${removed} 项`)
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true })
+  }
+  console.log(`${process.exitCode ? '✗' : '✓'} ${summary.join(' · ')}`)
+}
 
-  await Promise.all([convertManga(config), convertNovel(config)])
-
-  await cleanTempDir(config)
-  await removeOrphaned(config)
-})
+try {
+  await main()
+} catch (error) {
+  process.exitCode = 1
+  reportError(error)
+}

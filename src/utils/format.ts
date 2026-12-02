@@ -5,7 +5,7 @@ const BASENAME_COLLATOR = new Intl.Collator(undefined, {
   sensitivity: 'base',
 })
 
-const escapeHtml = (input: string) =>
+export const escapeHtml = (input: string) =>
   input
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

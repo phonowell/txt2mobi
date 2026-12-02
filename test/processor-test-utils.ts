@@ -4,18 +4,22 @@
  */
 import { afterEach, beforeEach, vi } from 'vitest'
 
+import type * as fsPromises from 'node:fs/promises'
 import type { Mock } from 'vitest'
+import type * as novelUtils from '../src/utils/novel.js'
 
 export const mockWrite = vi.fn()
 export const mockRead: Mock<
-  (path: string, _opts?: { raw?: boolean }) => Promise<string | Buffer>
-> = vi.fn((_path: string, _opts?: { raw?: boolean }) =>
+  (path: string, encoding?: string) => Promise<string | Buffer>
+> = vi.fn((_path: string, _encoding?: string) =>
   Promise.resolve('mock content'),
+)
+export const mockListNovelFiles = vi.fn<() => Promise<string[]>>(() =>
+  Promise.resolve([]),
 )
 export const mockGlob = vi.fn<(...args: unknown[]) => Promise<string[]>>(() =>
   Promise.resolve([]),
 )
-export const mockExec = vi.fn(() => Promise.resolve([0, '', []]))
 export const mockRunConcurrent = vi.fn(
   (_concurrency: number, tasks: (() => Promise<unknown>)[]) =>
     Promise.all(tasks.map((task) => task())),
@@ -27,11 +31,8 @@ export const mockGetBasename = vi.fn(
       .pop()
       ?.replace(/\.[^.]+$/, '') ?? '',
 )
-export const mockIsExist = vi.fn(() => Promise.resolve(true))
 export const mockOs = vi.fn(() => 'macos')
 export const mockNormalizePath = vi.fn((input: string) => input)
-// eslint-disable-next-line @typescript-eslint/no-empty-function
-export const mockEcho = vi.fn(() => {})
 /** mock: jimp.Jimp.read */
 export const mockJimpRead = vi.fn(() => ({
   width: 100,
@@ -55,15 +56,19 @@ export const mockChardetDetect = vi.fn(() => 'UTF-8')
 
 vi.mock('fire-keeper', () => ({
   write: mockWrite,
-  read: mockRead,
   glob: mockGlob,
-  exec: mockExec,
   runConcurrent: mockRunConcurrent,
   getBasename: mockGetBasename,
-  isExist: mockIsExist,
   normalizePath: mockNormalizePath,
   os: mockOs,
-  echo: mockEcho,
+}))
+vi.mock('node:fs/promises', async (importOriginal) => ({
+  ...(await importOriginal<typeof fsPromises>()),
+  readFile: mockRead,
+}))
+vi.mock('../src/utils/novel.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof novelUtils>()),
+  listNovelFiles: mockListNovelFiles,
 }))
 vi.mock('jimp', () => ({
   Jimp: { read: mockJimpRead },
@@ -102,14 +107,12 @@ export const setupProcessorMocks = () => {
 export const clearProcessorMocks = () => {
   mockWrite.mockClear()
   mockRead.mockClear()
+  mockListNovelFiles.mockClear()
   mockGlob.mockClear()
-  mockExec.mockClear()
   mockRunConcurrent.mockClear()
   mockGetBasename.mockClear()
-  mockIsExist.mockClear()
   mockOs.mockClear()
   mockNormalizePath.mockClear()
-  mockEcho.mockClear()
   mockJimpRead.mockClear()
   mockIconv.encode.mockClear()
   mockIconv.decode.mockClear()

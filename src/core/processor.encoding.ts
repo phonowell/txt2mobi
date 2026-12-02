@@ -1,6 +1,10 @@
+import { readFile } from 'node:fs/promises'
+
 import chardet from 'chardet'
-import { echo, glob, read, runConcurrent, write } from 'fire-keeper'
+import { runConcurrent, write } from 'fire-keeper'
 import iconv from 'iconv-lite'
+
+import { listNovelFiles } from '../utils/novel.js'
 
 import type { Config } from './config.js'
 
@@ -49,9 +53,7 @@ const tryConvertToUtf8 = (
 }
 
 const fixFileEncoding = async (filePath: string) => {
-  const rawBuffer = await read(filePath, { raw: true })
-  if (!rawBuffer || !(rawBuffer instanceof Buffer)) return
-
+  const rawBuffer = await readFile(filePath)
   if (isUtf8Buffer(rawBuffer)) return
 
   try {
@@ -61,19 +63,19 @@ const fixFileEncoding = async (filePath: string) => {
       buildEncodings(detectedEncoding),
     )
     if (!utf8Buffer) {
-      echo(`skip encoding conversion for '${filePath}': unsupported encoding`)
+      console.warn(`! 编码修复跳过 '${filePath}'，无法识别编码`)
       return
     }
-    await write(filePath, utf8Buffer)
+    await write(filePath, utf8Buffer, { echo: false })
   } catch (error) {
-    echo(
-      `skip encoding conversion for '${filePath}': ${error instanceof Error ? error.message : String(error)}`,
+    console.warn(
+      `! 编码修复跳过 '${filePath}'，${error instanceof Error ? error.message : String(error)}`,
     )
   }
 }
 
 export const fixEncoding = async (config: Config) => {
-  const textFiles = await glob(`${config.novelStorage}/*.txt`)
+  const textFiles = await listNovelFiles(config.novelStorage)
   await runConcurrent(
     ENCODING_CONCURRENCY,
     textFiles.map((filePath) => () => fixFileEncoding(filePath)),

@@ -51,7 +51,7 @@ const requireNumber = (value: unknown, field: string) => {
 }
 
 export const loadConfig = async (): Promise<Config> => {
-  const file = await read<Partial<FileConfig>>('config.yaml')
+  const file = await read<Partial<FileConfig>>('config.yaml', { echo: false })
   if (!file) throw new Error('config.yaml not found')
 
   const { basic, manga, novel } = file

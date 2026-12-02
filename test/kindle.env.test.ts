@@ -2,17 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 let isExist: ReturnType<typeof vi.fn>
-let echo: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
   isExist = vi.fn()
-  echo = vi.fn()
   vi.doMock('fire-keeper', () => ({
     isExist,
-    echo,
-    glob: vi.fn(),
-    copy: vi.fn(),
-    getBasename: vi.fn(),
   }))
   vi.resetModules()
   vi.clearAllMocks()
@@ -35,23 +29,18 @@ describe('kindle utils - validateEnv', () => {
 
     // Test missing kindlegen
     isExist.mockResolvedValueOnce(false)
-    let result = await kindleUtils.validateEnv(mockConfig)
-    expect(result).toBe(false)
-    expect(echo).toHaveBeenCalledWith(
-      "found no kindlegen binary at '/mock/kindlegen'",
+    await expect(kindleUtils.validateEnv(mockConfig)).rejects.toThrow(
+      "找不到 kindlegen '/mock/kindlegen'",
     )
 
     // Test missing documents directory
     isExist.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
-    result = await kindleUtils.validateEnv(mockConfig)
-    expect(result).toBe(false)
-    expect(echo).toHaveBeenCalledWith(
-      "found no '/mock/documents', kindle must be connected",
+    await expect(kindleUtils.validateEnv(mockConfig)).rejects.toThrow(
+      "Kindle 未挂载，找不到 '/mock/documents'",
     )
 
     // Test both exist
     isExist.mockResolvedValue(true)
-    result = await kindleUtils.validateEnv(mockConfig)
-    expect(result).toBe(true)
+    await expect(kindleUtils.validateEnv(mockConfig)).resolves.toBeUndefined()
   })
 })

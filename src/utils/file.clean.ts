@@ -4,9 +4,10 @@ import {
   getExtname,
   glob,
   isExist,
-  remove,
   rename,
 } from 'fire-keeper'
+
+import { listNovelFiles } from './novel.js'
 
 import type { Config } from '../core/config.js'
 
@@ -14,7 +15,6 @@ const RESERVED_CHARACTERS = /[\\/:*?"<>|]/g
 const MAX_NAME_LENGTH = 120
 const MAX_RENAME_ATTEMPTS = 1000
 
-const removeTxtExtension = (name: string) => name.replace(/\.txt$/i, '')
 const stripExtension = (name: string) => name.replace(/\.[^.]+$/, '')
 const trimToLength = (name: string, maxLength = MAX_NAME_LENGTH) =>
   name.length > maxLength ? name.slice(0, maxLength).trim() : name
@@ -25,7 +25,8 @@ const buildCandidateName = (
   suffix = '',
 ) => {
   const trimmed = trimToLength(baseName, MAX_NAME_LENGTH - suffix.length)
-  const safeBase = trimmed || 'untitled'
+  const safeBase =
+    !trimmed || trimmed === '.' || trimmed === '..' ? 'untitled' : trimmed
   return `${safeBase}${suffix}${extension}`
 }
 
@@ -73,27 +74,25 @@ export const cleanMangaNames = async (config: Config) => {
     const newName = cleanName(currentName)
     if (newName === currentName) continue
 
-    await rename(dirPath, await ensureUniqueTargetName(dirPath, newName), {
+    const targetName = buildCandidateName(newName, '')
+    await rename(dirPath, await ensureUniqueTargetName(dirPath, targetName), {
       echo: false,
     })
   }
 }
 
 export const cleanNovelNames = async (config: Config) => {
-  const novelFiles = await glob(`${config.novelStorage}/*.txt`)
+  const novelFiles = await listNovelFiles(config.novelStorage)
 
   for (const filePath of novelFiles) {
-    const currentName = `${getBasename(filePath)}.txt`
-    const currentBaseName = removeTxtExtension(currentName)
+    const currentBaseName = getBasename(filePath)
     const newName = cleanName(currentBaseName)
     if (newName === currentBaseName) continue
 
     const targetName = await ensureUniqueTargetName(
       filePath,
-      buildCandidateName(newName, '.txt'),
+      buildCandidateName(newName, getExtname(filePath)),
     )
     await rename(filePath, targetName, { echo: false })
   }
 }
-
-export const cleanTempDir = (config: Config) => remove(config.temp)

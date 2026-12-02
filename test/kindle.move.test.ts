@@ -1,58 +1,64 @@
-// vitest for moveToKindle
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
-const { isExistMock, globMock, copyMock, getBasenameMock, echoMock } =
-  vi.hoisted(() => ({
-    isExistMock: vi.fn(),
-    globMock: vi.fn(),
-    copyMock: vi.fn(),
-    getBasenameMock: vi.fn(),
-    echoMock: vi.fn(),
-  }))
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-vi.mock('fire-keeper', () => ({
-  isExist: isExistMock,
-  glob: globMock,
-  copy: copyMock,
-  getBasename: getBasenameMock,
-  echo: echoMock,
-}))
+import { moveToKindle } from '../src/utils/kindle.js'
 
-import type { Config } from '../src/core/config.js'
-import type * as KindleUtils from '../src/utils/kindle.js'
-
-const mockConfig: Config = {
-  kindlegen: '/mock/kindlegen',
-  documents: '/mock/documents',
-  temp: '/mock/temp',
-  mangaMaxWidth: 1200,
-  mangaQuality: 90,
-  mangaStorage: '/mock/manga',
-  novelFileSize: 100,
-  novelStorage: '/mock/novel',
+let root: string
+const config = {
+  kindlegen: '',
+  documents: '',
+  temp: '',
+  mangaStorage: '',
+  novelStorage: '',
+  mangaMaxWidth: 1280,
+  mangaQuality: 80,
+  novelFileSize: 4,
 }
 
-describe('kindle utils - moveToKindle', () => {
-  let kindleUtils: typeof KindleUtils
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'txt2mobi-copy-'))
+  config.documents = join(root, 'documents')
+  await mkdir(config.documents)
+})
 
-  beforeEach(async () => {
-    vi.resetModules()
-    isExistMock.mockReset()
-    globMock.mockReset()
-    copyMock.mockReset()
-    getBasenameMock.mockReset()
-    echoMock.mockReset()
-    globMock.mockResolvedValue([])
-    kindleUtils = await import('../src/utils/kindle.js')
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+describe('moveToKindle', () => {
+  it('按字面路径复制且只留下最终文件', async () => {
+    const name = 'Book[1].mobi'
+    const source = join(root, name)
+    await writeFile(source, 'mobi')
+    await writeFile(join(root, 'Book1.mobi'), 'other')
+
+    await moveToKindle(config, source)
+
+    expect(await readdir(config.documents)).toEqual([name])
+    expect(await readFile(join(config.documents, name), 'utf8')).toBe('mobi')
   })
 
-  it('calls copy with correct arguments', async () => {
-    isExistMock.mockResolvedValue(true)
-    getBasenameMock.mockImplementation(() => 'book1')
-    await kindleUtils.moveToKindle(mockConfig, '/mock/temp/book1.mobi')
-    expect(copyMock).toHaveBeenCalledWith(
-      '/mock/temp/book1.mobi',
-      '/mock/documents',
-    )
+  it('发布失败时删除暂存文件并保留已有目标', async () => {
+    const name = 'Book.mobi'
+    const source = join(root, name)
+    await writeFile(source, 'mobi')
+    await mkdir(join(config.documents, name))
+
+    await expect(moveToKindle(config, source)).rejects.toMatchObject({
+      syscall: 'rename',
+    })
+
+    expect(await readdir(config.documents)).toEqual([name])
+    expect(await readdir(join(config.documents, name))).toEqual([])
   })
 })

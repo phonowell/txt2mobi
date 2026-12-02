@@ -1,63 +1,77 @@
-// vitest for convertToMobi
-import { describe, expect, it } from 'vitest'
+import { EventEmitter } from 'node:events'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 
-import {
-  mockExec,
-  mockIsExist,
-  setupProcessorMocks,
-} from './processor-test-utils.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-setupProcessorMocks()
+import { convertToMobi } from '../src/core/processor.mobi.js'
+
+const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }))
+vi.mock('node:child_process', () => ({ spawn }))
 
 const config = {
-  documents: '/mock/documents',
+  documents: '',
   kindlegen: '/bin/kindlegen',
   mangaMaxWidth: 1280,
   mangaQuality: 80,
-  mangaStorage: '/mock/manga',
+  mangaStorage: '',
   novelFileSize: 2,
-  novelStorage: '/mock/novel',
-  temp: '/tmp',
+  novelStorage: '',
+  temp: '',
 }
 
+beforeEach(async () => {
+  config.temp = await mkdtemp(join(tmpdir(), 'txt2mobi-mobi-'))
+  spawn.mockReset()
+})
+
+afterEach(async () => {
+  await rm(config.temp, { recursive: true, force: true })
+})
+
 describe('convertToMobi', () => {
-  it('html 不存在时应抛出异常', async () => {
-    mockIsExist.mockResolvedValueOnce(false)
-    const mod = await import('../src/core/processor.js')
-    await expect(mod.convertToMobi(config, '/mock/a.html')).rejects.toThrow(
-      'html source not found',
-    )
+  it('HTML 缺失时跳过转换并报错', async () => {
+    await expect(
+      convertToMobi(config, join(config.temp, 'story.html')),
+    ).rejects.toThrow('html source not found')
+    expect(spawn).not.toHaveBeenCalled()
   })
 
-  it('kindlegen 退出码大于 1 时应抛出异常', async () => {
-    mockExec.mockResolvedValueOnce([2, 'kindlegen error', ['kindlegen error']])
-    const mod = await import('../src/core/processor.js')
-    await expect(mod.convertToMobi(config, '/mock/a.html')).rejects.toThrow(
-      'kindlegen failed',
-    )
-  })
+  it.each([0, 1])(
+    '退出码为 %s 且没有新产物时拒绝上次残留的 MOBI',
+    async (code) => {
+      const html = join(config.temp, 'story.html')
+      await writeFile(html, '<p>Text</p>')
+      await writeFile(join(config.temp, 'story.mobi'), 'stale')
+      spawn.mockImplementation(() => {
+        const child = new EventEmitter()
+        queueMicrotask(() => child.emit('close', code))
+        return child
+      })
+      await expect(convertToMobi(config, html)).rejects.toThrow(
+        'produced no MOBI',
+      )
+    },
+  )
 
-  it('kindlegen 成功但产物缺失时应抛出异常', async () => {
-    mockIsExist.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
-    const mod = await import('../src/core/processor.js')
-    await expect(mod.convertToMobi(config, '/mock/a.html')).rejects.toThrow(
-      'kindlegen failed',
-    )
-  })
-
-  it('kindlegen 警告（退出码 1）且产物存在时应返回 mobi 路径', async () => {
-    mockExec.mockResolvedValueOnce([1, 'warning', ['warning']])
-    const mod = await import('../src/core/processor.js')
-    const result = await mod.convertToMobi(config, '/mock/a.html')
-    expect(result).toBe('/tmp/a.mobi')
-  })
-
-  it('转换成功时应返回 mobi 路径', async () => {
-    const mod = await import('../src/core/processor.js')
-    const result = await mod.convertToMobi(config, '/mock/a.html')
-    expect(result).toBe('/tmp/a.mobi')
-    expect(mockExec).toHaveBeenCalledWith(
-      '"/bin/kindlegen" "/mock/a.html" -c1 -dont_append_source',
+  it('失败时保留 kindlegen 的错误行', async () => {
+    const html = join(config.temp, 'story.html')
+    await writeFile(html, '<p>Text</p>')
+    spawn.mockImplementation(() => {
+      const stdout = new PassThrough()
+      const child = Object.assign(new EventEmitter(), { stdout })
+      queueMicrotask(() => {
+        stdout.end(
+          'Error(prcgen): input rejected\r\nInfo(prcgen): build finished\n',
+        )
+        child.emit('close', 2)
+      })
+      return child
+    })
+    await expect(convertToMobi(config, html)).rejects.toThrow(
+      "kindlegen failed for 'story.html' (exit 2) · Error(prcgen): input rejected",
     )
   })
 })

@@ -1,54 +1,36 @@
-import { copy, echo, getBasename, glob, isExist } from 'fire-keeper'
+import { randomUUID } from 'node:crypto'
+import { copyFile, rename, rm, stat } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+
+import { isExist } from 'fire-keeper'
 
 import type { Config } from '../core/config.js'
 
-type MobiCache = {
-  documents: string
-  originals: Set<string>
-}
-
-let mobiCache: MobiCache | null = null
-
-const loadMobiCache = async (config: Config): Promise<MobiCache> => {
-  const basenames = (await glob(`${config.documents}/*.mobi`)).map((path) =>
-    getBasename(path),
-  )
-  return {
-    documents: config.documents,
-    originals: new Set(basenames),
-  }
-}
-
 export const validateEnv = async (config: Config) => {
-  if (!(await isExist(config.kindlegen))) {
-    echo(`found no kindlegen binary at '${config.kindlegen}'`)
-    return false
-  }
-
-  if (!(await isExist(config.documents))) {
-    echo(`found no '${config.documents}', kindle must be connected`)
-    return false
-  }
-
-  return true
+  if (!(await isExist(config.kindlegen)))
+    throw new Error(`找不到 kindlegen '${config.kindlegen}'`)
+  if (!(await isExist(config.documents)))
+    throw new Error(`Kindle 未挂载，找不到 '${config.documents}'`)
 }
 
-export const mobiExists = async (config: Config, filePath: string) => {
-  if (mobiCache?.documents !== config.documents)
-    mobiCache = await loadMobiCache(config)
-
-  const baseName = getBasename(filePath)
-  return mobiCache.originals.has(baseName)
+export const mobiExists = async (config: Config, name: string) => {
+  try {
+    const file = await stat(join(config.documents, `${name}.mobi`))
+    return file.isFile() && file.size > 0
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
+      return false
+    throw error
+  }
 }
 
 export const moveToKindle = async (config: Config, mobiPath: string) => {
-  if (!(await isExist(mobiPath)))
-    throw new Error(`mobi output not found: '${mobiPath}'`)
-
-  const basename = getBasename(mobiPath)
-  await copy(mobiPath, config.documents)
-  if (mobiCache?.documents !== config.documents)
-    mobiCache = await loadMobiCache(config)
-
-  mobiCache.originals.add(basename)
+  const target = join(config.documents, basename(mobiPath))
+  const staged = join(config.documents, `.txt2mobi-${randomUUID()}.tmp`)
+  try {
+    await copyFile(mobiPath, staged)
+    await rename(staged, target)
+  } finally {
+    await rm(staged, { force: true })
+  }
 }
