@@ -1,94 +1,42 @@
 # txt2mobi
 
-TypeScript CLI：将小说 `.txt` 与漫画图片目录转换为 `.mobi`，并同步到 `Kindle`。
+在本地将 TXT、Markdown 小说和漫画图片目录转换为 MOBI，再同步到 Kindle。
 
-## English Quick Intro
-
-`txt2mobi` is a TypeScript CLI that converts TXT novels and manga image folders into MOBI, then syncs them to Kindle.
-
-Prerequisites:
-- Node.js + pnpm
-- A working `kindlegen` binary
-- Kindle connected and mounted
-
-Quickstart:
-```bash
-pnpm install
-pnpm build
-pnpm start
-```
-
-## LLM Friendly Summary
-
-- EN: Convert TXT novels and manga image folders to MOBI, then sync to Kindle documents.
-- ZH: 将 TXT 小说与漫画图片目录转换为 MOBI，并自动同步到 Kindle。
-
-## 核心能力
-
-- 小说 TXT 自动编码修复（优先检测并转为 UTF-8）
-- 长文本按配置自动分卷，再逐卷转换
-- 漫画目录（`.jpg` / `.jpeg` / `.png`）批处理：旋转、缩放、灰度化、内嵌 HTML
-- 转换后自动复制到 Kindle `documents` 目录
-- 清理无效/孤儿文件，减少设备侧冗余
-
-## 运行前准备
-
-- 已安装 `Node.js` 与 `pnpm`
-- 可用的 `kindlegen` 可执行文件路径
-- 已连接 Kindle，且能访问其 `documents` 路径
+A local CLI for converting TXT and Markdown novels and manga folders to MOBI.
 
 ## 快速开始
 
+在仓库根目录操作。准备 Node.js 24 或更高版本、pnpm 和可运行的 `kindlegen`，挂载 Kindle 并确认能访问它的 `documents` 目录。按下文修改 `config.yaml`，然后运行以下命令。
+
 ```bash
 pnpm install
-pnpm build
 pnpm start
 ```
 
-执行前请先修改根目录 `config.yaml`。
+## 配置
 
-## 配置说明（config.yaml）
+| 字段 | 用途 |
+| --- | --- |
+| `basic.kindlegen` | `kindlegen` 可执行文件路径 |
+| `basic.documents` | Kindle 的 `documents` 路径 |
+| `novel.storage` | 小说目录。将 `.txt` 或 `.md` 文件直接放在该目录下 |
+| `novel.fileSize` | 分卷目标字数。Markdown 按完整块切分，超长块独占一卷 |
+| `manga.storage` | 漫画目录。每个子目录对应一本漫画，内含 `.jpg`、`.jpeg` 或 `.png` |
+| `manga.maxWidth` | 漫画图片的最大宽度，以像素计 |
+| `manga.quality` | 漫画转为 JPEG 时的压缩质量 |
 
-- `basic.documents`: Kindle `documents` 路径（支持按平台配置）
-- `basic.kindlegen`: `kindlegen` 可执行文件路径（支持按平台配置）
-- `manga.storage`: 漫画目录根路径（每个子目录视为一本）
-- `manga.maxWidth`: 漫画图最大宽度
-- `manga.quality`: 漫画 JPEG 压缩质量
-- `novel.storage`: 小说 `.txt` 根路径
-- `novel.fileSize`: 小说分卷目标字数
+路径可以直接填写，也可以按平台填写，例如 `macos` 和 `windows`。CLI 从当前工作目录读取 `config.yaml`。
 
-## 典型目录约定
+## 转换与同步
 
-- 漫画：`manga.storage/<book-name>/*.jpg`
-- 小说：`novel.storage/*.txt`
+- 程序会规范化漫画目录名和小说文件名，并在需要时将小说源文件转为 UTF-8。可回退到 GB18030、GBK 和 GB2312。
+- Markdown 保留标题、强调、列表、引用、表格和代码块。相对路径引用的本地 PNG / JPEG 可嵌入，远程或缺失的插图显示替代文字。漫画图片会按需旋转、缩放，再灰度化。
+- 完整复制后才会发布最终的 MOBI。重跑会跳过已存在的非空 MOBI，重新转换缺失或为空的分卷。输出同名时会报告涉及的源文件，修改其中一个源名称后可重跑。
+- 转换无错误时会对账并**删除** Kindle 上没有对应源文件的 `.mobi`，以及没有对应 MOBI 的 `.sdr`。任一源目录缺失时跳过清理，仍可转换其余来源。空目录会参与对账。
+- 终端汇总新增、已存在和清理数量。命令遇到错误会给出诊断并返回退出码 `1`。
 
-## 常用命令
+## 项目链接
 
-- `pnpm start`: 执行完整转换和同步
-- `pnpm build`: 构建 CLI 到 `dist/`
-- `pnpm test`: 运行测试
-- `pnpm lint`: 运行并修复 lint
-
-## 常见问题
-
-- 提示找不到 `kindlegen`：检查 `config.yaml` 的 `basic.kindlegen` 路径
-- 提示找不到 Kindle 路径：确认设备已连接并挂载 `documents`
-- 某些 TXT 乱码：工具会尝试自动转码，建议仍以 UTF-8 作为源文件编码
-
-## 项目边界
-
-- 小说编码修复范围聚焦 UTF-8 与中文常见编码回退（`gb18030` / `gbk` / `gb2312`），不是通用的全编码自动修复器
-- 孤儿清理策略是按 `novel.storage` / `manga.storage` 与 Kindle `documents` 下的 `.mobi` / `.sdr` 对账；项目不维护独立的 Kindle 产物清单
-
-## 关键词
-
-- EN: kindle, mobi, txt-to-mobi, ebook-converter, manga, typescript-cli
-- ZH: kindle, mobi, txt转mobi, 电子书转换, 漫画转换, 命令行工具
-
-## 许可证
-
-MIT License。见 `license.md`。
-
-## 联系方式
-
-- Issues: https://github.com/phonowell/txt2mobi/issues
+- [维护规则](AGENTS.md)
+- [MIT 许可证](license.md)
+- [问题反馈](https://github.com/phonowell/txt2mobi/issues)

@@ -1,62 +1,25 @@
 # AGENTS.md
 
-## 元原则
-- 精简冗余 / 最小化实现
-- 客观诚实：不编造、不掩盖不确定性、不因情绪改变技术判断
-- 仅保留可执行约束；通用解释性内容一律删除
+## 范围
 
-## 关键约束
-- `>=3` 步任务必须创建并维护 `plans/task_plan_{suffix}.md`（`plans/` 不入库）
-- 优先一次性批量 Edit，避免碎片化小改
-- `try-catch` 仅用于高 ROI：边界 I/O、外部依赖、可恢复失败
-- 非空断言 `!` 出现 `>=5` 处：优先重构类型，禁止批量压制 lint
-- 新增/删除/重命名需同步更新：导出、脚本、测试、相关文档条目
-- 源码改动后必须通过：`pnpm lint` + `pnpm test`
-- 规则冲突时以当前仓库代码与可执行命令结果为准
+- 功能限于本地 CLI 将 TXT / Markdown 小说和漫画图片目录转为 MOBI、同步到 Kindle。使用细节见 [使用说明](readme.md)。
+- 缺少 `kindlegen` 或 Kindle 挂载时返回失败。孤儿清理直接按源目录和 Kindle 内容对账。
 
-## 项目边界
-- 这个项目是什么：面向个人本地环境的 TypeScript CLI；读取 `config.yaml`，将小说 `.txt` 与漫画图片目录转换为 `.mobi`，再复制到 Kindle `documents`
-- 这个项目不是什么：不是 Web 服务、不是桌面 GUI、不是通用电子书管理器、不是 `kindlegen` 的替代实现、不是以 SDK 为主的库项目
-- 这个项目做什么：校验 `kindlegen` 与 Kindle 挂载状态；修复 TXT 编码；按配置分卷；处理漫画图片；生成 HTML 并转换为 `.mobi`；同步产物到 Kindle；清理临时与孤儿文件；TXT 编码修复范围聚焦 UTF-8 与中文常见编码回退（`gb18030` / `gbk` / `gb2312`）
-- 这个项目不做什么：不下载或抓取内容；不管理在线书库/账号/元数据；不提供 API、守护进程或持续同步服务；不支持超出 TXT 小说与漫画图片目录之外的通用格式转换；不做通用全编码自动修复；不维护独立的 Kindle 产物清单，孤儿清理默认按当前源目录与 `documents` 下的 `.mobi` / `.sdr` 对账；不在缺少 `kindlegen` 或 Kindle 挂载时伪造成功结果
+## 修改规则
 
-## 技术栈
-- Node.js `>=20` + TypeScript 7（ESM / NodeNext）
-- 依赖：`fire-keeper` `chardet` `iconv-lite` `jimp` `radash`
-- 测试：`vitest` 5
-- 规范：`oxlint` + `oxfmt`（`pnpm lint` 内含 `--fix`）
+- 三步及以上的任务先建并维护 `plans/task_plan_{suffix}.md`。将 `plans/`、`temp/`、`dist/` 和 `coverage/` 留在本地。
+- 用最小、成批的改动完成任务。增删或重命名时，同步相关导出、脚本、测试和文档。
+- 将 `try-catch` 用在边界 I/O、外部依赖和可恢复失败。出现五处及以上非空断言时，优先调整类型，禁止批量压制 lint。
+- `pnpm-workspace.yaml` 的 `allowBuilds` 改动需用户确认。规则与实际行为冲突时，以代码和命令结果为准。
 
-## 关键约定
-- NodeNext ESM：相对导入必须带 `.js` 后缀（`import x from './a.js'`），由 `import/extensions` 强制；`pnpm task fix-extensions` 可批量补全
-- 并发：fire-keeper `runConcurrent`（kindlegen 3 / jimp·编码 5），入口 manga 与 novel 两条 pipeline 并行
-- 测试：`vi.mock('fire-keeper')` 等按模块边界 mock；公共 mock 在 `test/processor-test-utils.ts`
-- `temp/` `plans/` `dist/` `coverage/` 为本地产物，不入库
-- `pnpm-workspace.yaml` 的 `allowBuilds` 为供应链策略，改动需用户确认
+## 代码与验收
 
-## 目录结构
-- `src/index.ts`：入口
-- `src/core/`：处理流程（`processor.images.ts` `processor.text.ts` `processor.mobi.ts` `processor.encoding.ts`，统一由 `processor.ts` 导出）
-- `src/utils/` `src/constants/`
-- `tasks/`（脚本）`test/`（测试）
-- 配置：`config.yaml` `.oxlintrc.json` `.oxfmtrc.json` `vitest.config.ts` `pnpm-workspace.yaml` `tsconfig.json` `.github/workflows/ci.yml`
+- `src/index.ts` 是 CLI 入口，`src/core/` 负责配置和转换，`src/utils/` 负责文件操作与同步，`tasks/` 和 `test/` 分别存放维护脚本和测试。
+- NodeNext ESM 相对导入使用 `.js` 后缀。批量修复用 `pnpm task fix-extensions`。
+- 漫画与小说并行准备。通过 `runConcurrent` 将单次运行的 kindlegen 并发限制为 3，图片与编码并发限制为 5。
+- Vitest 按模块边界 mock，处理器共用 mock 位于 `test/processor-test-utils.ts`。
+- 源码改动后运行 `pnpm check`，与 CI 一致。用 `pnpm lint` 自动修复和格式化，按需运行 `pnpm test`、`pnpm build` 或 `pnpm coverage`。
 
-## 核心命令
-- `pnpm start`：`tsx src/index.ts`
-- `pnpm task <name>`：`tsx tasks/index.ts`
-- `pnpm lint`：`oxlint --fix` + `oxfmt`
-- `pnpm test`：`vitest run`
-- `pnpm build`：`tsc -p tsconfig.build.json` → `dist/`
-- `pnpm coverage`：`vitest run --coverage`
+## 输出
 
-## 工作流
-1. 明确目标与影响范围；若 `>=3` 步先建 `plans/task_plan_{suffix}.md`
-2. 按最小改动实现；必要时批量更新关联导出/脚本/测试
-3. 运行 `pnpm lint`、`pnpm test`；失败先修复再给结果
-4. 输出基于事实与命令结果，不做主观评价
-
-## 输出格式
-- 禁预告文字；直达结论 + 证据
-- 状态用 `✓/✗/→`；错误格式：`✗ {位置}:{类型}`
-- 数据优先；`>=2` 条信息用列表
-- 路径可缩写：`.` 项目根、`~` 主目录
-- 禁总结性重复；命令间不插入无意义文本
+- 直接给出结论和证据，两项及以上用列表。状态用 `✓/✗/→`，错误格式用 `✗ {位置}:{类型}`。
