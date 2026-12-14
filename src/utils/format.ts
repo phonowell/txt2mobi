@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { getBasename } from 'fire-keeper'
 
 const BASENAME_COLLATOR = new Intl.Collator(undefined, {
@@ -32,3 +34,17 @@ export const formatHtmlLines = (content: string) =>
       return `<p>${escapeHtml(trimmedLine)}</p>`
     })
     .filter(Boolean)
+
+export const writeHtml = async (
+  directory: string,
+  name: string,
+  body: string,
+) => {
+  const path = join(directory, name + '.html')
+  const html =
+    '<html lang="zh-cmn-Hans"><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"/></head><body>' +
+    body +
+    '</body></html>'
+  await writeFile(path, html)
+  return path
+}

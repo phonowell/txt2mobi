@@ -22,14 +22,8 @@ const config = {
 
 describe('processImages', () => {
   it('存在支持的图片格式时应写入 html 并返回目标路径', async () => {
-    mockGlob
-      .mockResolvedValueOnce(['img1.jpg'])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce(['img2.JPEG'])
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([])
-    const mod = await import('../src/core/processor.js')
+    mockGlob.mockResolvedValueOnce(['img1.jpg', 'img2.JPEG'])
+    const mod = await import('../src/core/processor.images.js')
     const result = await mod.processImages(config, '/mock')
 
     expect(result).toBe('/tmp/mock.html')
@@ -38,7 +32,7 @@ describe('processImages', () => {
 
   it('无图片时应返回 null 且不写入 html', async () => {
     mockGlob.mockResolvedValue([])
-    const mod = await import('../src/core/processor.js')
+    const mod = await import('../src/core/processor.images.js')
     const result = await mod.processImages(config, '/mock')
 
     expect(result).toBeNull()

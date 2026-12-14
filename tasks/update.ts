@@ -1,51 +1,10 @@
-import { echo, exec, read } from 'fire-keeper'
+import { exec } from 'fire-keeper'
+import pkg from '../package.json' with { type: 'json' }
 
-type PackageJson = {
-  dependencies?: Record<string, string>
-  devDependencies?: Record<string, string>
-}
-
-const getAllDependencies = async () => {
-  const pkg = await read<PackageJson>('./package.json')
-  if (!pkg) return []
-
-  const deps = [
-    ...Object.entries(pkg.dependencies ?? {}),
-    ...Object.entries(pkg.devDependencies ?? {}),
-  ]
-
-  return deps
-}
-
-const updateDependencies = async () => {
-  const deps = await getAllDependencies()
-
-  const lockedDeps = deps.filter(
-    ([, version]) => !Number.isNaN(Number(version[0])),
-  )
-  const unlockedDeps = deps.filter(([, version]) =>
-    Number.isNaN(Number(version[0])),
-  )
-
-  const depsToUpdate = unlockedDeps
-    .filter(([name]) => !name.endsWith('react') && !name.endsWith('react-dom'))
+export default async () => {
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies }
+  const names = Object.entries(deps)
+    .filter(([, version]) => !/^\d/.test(version))
     .map(([name]) => name)
-
-  if (!depsToUpdate.length) return
-
-  const list = depsToUpdate.map((name) => `${name}@latest`).join(' ')
-  await exec(`pnpm install ${list}`)
-
-  echo(
-    [
-      'These dependencies have been locked:',
-      ...lockedDeps.map((it) => `'${it.join('@')}'`),
-    ].join('\n'),
-  )
+  if (names.length) await exec(`pnpm update --latest ${names.join(' ')}`)
 }
-
-const main = async () => {
-  await updateDependencies()
-}
-
-export default main

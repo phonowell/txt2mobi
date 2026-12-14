@@ -137,6 +137,8 @@ describe('convertBooks', () => {
     ])
 
     await writeFile(first, 'already synced')
+    const previousHtml = join(config.temp, 'Story $USD-01.html')
+    await rm(previousHtml)
     failSecond = false
     spawn.mockClear()
     await expect(convertBooks(config)).resolves.toEqual({
@@ -151,6 +153,7 @@ describe('convertBooks', () => {
       [join(config.temp, 'Story $USD-02.html'), '-c1', '-dont_append_source'],
       { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
     )
+    expect(await readdir(config.temp)).not.toContain('Story $USD-01.html')
     expect(await readFile(first, 'utf8')).toBe('already synced')
     expect(await readFile(second, 'utf8')).toBe('complete')
   })

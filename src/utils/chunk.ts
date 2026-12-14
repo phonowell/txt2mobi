@@ -1,9 +1,3 @@
-import { join } from 'node:path'
-
-import { runConcurrent, write } from 'fire-keeper'
-
-import type { Config } from '../core/config.js'
-
 export const createChunks = <T>(
   parts: T[],
   maxSize: number,
@@ -26,19 +20,3 @@ export const createChunks = <T>(
   if (current.length) chunks.push(current)
   return chunks
 }
-
-export const writeChunkFiles = (
-  chunks: string[],
-  basename: string,
-  config: Config,
-  extension: '.txt' | '.html',
-): Promise<string[]> =>
-  runConcurrent(
-    5,
-    chunks.map((chunk, index) => async () => {
-      const serial = (index + 1).toString().padStart(2, '0')
-      const target = join(config.temp, `${basename}-${serial}${extension}`)
-      await write(target, chunk, { echo: false })
-      return target
-    }),
-  )

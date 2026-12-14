@@ -46,7 +46,7 @@ const ensureUniqueTargetName = async (source: string, targetName: string) => {
   throw new Error(`cannot find unique name for '${targetName}'`)
 }
 
-export const cleanName = (name: string) => {
+const cleanName = (name: string) => {
   const replaced = name
     .replace(/!/g, '！')
     .replace(/,/g, '，')
@@ -64,35 +64,27 @@ export const cleanName = (name: string) => {
   return trimToLength(replaced.replace(RESERVED_CHARACTERS, ''))
 }
 
-export const cleanMangaNames = async (config: Config) => {
-  const mangaDirs = await glob(`${config.mangaStorage}/*`, {
-    onlyDirectories: true,
-  })
+const cleanNames = async (paths: string[], keepExtension: boolean) => {
+  for (const path of paths) {
+    const current = getBasename(path)
+    const name = cleanName(current)
+    if (name === current) continue
 
-  for (const dirPath of mangaDirs) {
-    const currentName = getBasename(dirPath)
-    const newName = cleanName(currentName)
-    if (newName === currentName) continue
-
-    const targetName = buildCandidateName(newName, '')
-    await rename(dirPath, await ensureUniqueTargetName(dirPath, targetName), {
+    const target = buildCandidateName(
+      name,
+      keepExtension ? getExtname(path) : '',
+    )
+    await rename(path, await ensureUniqueTargetName(path, target), {
       echo: false,
     })
   }
 }
 
-export const cleanNovelNames = async (config: Config) => {
-  const novelFiles = await listNovelFiles(config.novelStorage)
+export const cleanMangaNames = async (config: Config) =>
+  cleanNames(
+    await glob(`${config.mangaStorage}/*`, { onlyDirectories: true }),
+    false,
+  )
 
-  for (const filePath of novelFiles) {
-    const currentBaseName = getBasename(filePath)
-    const newName = cleanName(currentBaseName)
-    if (newName === currentBaseName) continue
-
-    const targetName = await ensureUniqueTargetName(
-      filePath,
-      buildCandidateName(newName, getExtname(filePath)),
-    )
-    await rename(filePath, targetName, { echo: false })
-  }
-}
+export const cleanNovelNames = async (config: Config) =>
+  cleanNames(await listNovelFiles(config.novelStorage), true)

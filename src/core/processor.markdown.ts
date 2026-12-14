@@ -4,7 +4,6 @@ import { pathToFileURL } from 'node:url'
 import { runConcurrent } from 'fire-keeper'
 import { Marked } from 'marked'
 
-import { HTML_TEMPLATE } from '../constants/html.js'
 import { createChunks } from '../utils/chunk.js'
 import { escapeHtml } from '../utils/format.js'
 
@@ -53,5 +52,4 @@ export const renderMarkdownVolumes = async (
   return volumes
     .map((volume) => markdown.parser(volume))
     .filter((html) => html.trim())
-    .map((html) => HTML_TEMPLATE.replace('{{content}}', () => html))
 }

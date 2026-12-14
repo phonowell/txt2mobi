@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { removeOrphaned } from '../src/utils/file.js'
+import { removeOrphaned } from '../src/utils/file.orphan.js'
 
 const config = {
   mangaStorage: '',

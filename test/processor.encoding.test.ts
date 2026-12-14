@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 
 import {
   mockChardetDetect,
-  mockListNovelFiles,
   mockIconv,
   mockRead,
   mockWrite,
@@ -12,33 +11,20 @@ import {
 
 setupProcessorMocks()
 
-const config = {
-  documents: '/mock/documents',
-  kindlegen: '/bin/kindlegen',
-  mangaMaxWidth: 1280,
-  mangaQuality: 80,
-  mangaStorage: '/mock/manga',
-  novelFileSize: 2,
-  novelStorage: '/mock/novel',
-  temp: '/tmp',
-}
-
-describe('fixEncoding', () => {
+describe('readNovel', () => {
   it('原始内容已是 UTF-8 时不改写文件', async () => {
-    mockListNovelFiles.mockResolvedValueOnce(['/mock/novel/1.txt'])
     const utf8Buffer = Buffer.from('你好，UTF-8', 'utf-8')
     mockRead.mockResolvedValueOnce(utf8Buffer)
     mockChardetDetect.mockReturnValueOnce('GB2312')
 
-    const mod = await import('../src/core/processor.js')
-    await expect(mod.fixEncoding(config)).resolves.not.toThrow()
+    const mod = await import('../src/core/processor.encoding.js')
+    expect(await mod.readNovel('book.txt')).toContain('你好')
 
     expect(mockWrite).not.toHaveBeenCalled()
     expect(mockIconv.decode).not.toHaveBeenCalled()
   })
 
   it('检测误判为 UTF-8 但字节无效时仍尝试回退转码', async () => {
-    mockListNovelFiles.mockResolvedValueOnce(['/mock/novel/2.txt'])
     const gb2312Buffer = Buffer.from([0xc4, 0xe3, 0xba, 0xc3]) // "你好"
     mockRead.mockResolvedValueOnce(gb2312Buffer)
     mockChardetDetect.mockReturnValueOnce('UTF-8')
@@ -48,17 +34,15 @@ describe('fixEncoding', () => {
         return '你好'
       },
     )
-    mockIconv.encode.mockReturnValueOnce(Buffer.from('你好', 'utf-8'))
 
-    const mod = await import('../src/core/processor.js')
-    await expect(mod.fixEncoding(config)).resolves.not.toThrow()
+    const mod = await import('../src/core/processor.encoding.js')
+    expect(await mod.readNovel('book.txt')).toContain('你好')
 
     expect(mockWrite).toHaveBeenCalledTimes(1)
     expect(mockIconv.decode).toHaveBeenCalledWith(gb2312Buffer, 'gb18030')
   })
 
   it('首选编码失败后继续尝试后备编码', async () => {
-    mockListNovelFiles.mockResolvedValueOnce(['/mock/novel/3.txt'])
     const rawBuffer = Buffer.from([0x82, 0xb1, 0x82, 0xf1])
     mockRead.mockResolvedValueOnce(rawBuffer)
     mockChardetDetect.mockReturnValueOnce('gbk')
@@ -67,10 +51,9 @@ describe('fixEncoding', () => {
         throw new Error('decode failed')
       })
       .mockImplementationOnce(() => '你好')
-    mockIconv.encode.mockReturnValueOnce(Buffer.from('你好', 'utf-8'))
 
-    const mod = await import('../src/core/processor.js')
-    await expect(mod.fixEncoding(config)).resolves.not.toThrow()
+    const mod = await import('../src/core/processor.encoding.js')
+    expect(await mod.readNovel('book.txt')).toContain('你好')
 
     const attemptedEncodings = mockIconv.decode.mock.calls.map(
       (call) => call[1],

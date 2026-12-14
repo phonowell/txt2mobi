@@ -1,14 +1,8 @@
-// mobi转换与文本分割相关
 import { spawn } from 'node:child_process'
-import { readFile, rm, stat } from 'node:fs/promises'
+import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { getBasename, isExist } from 'fire-keeper'
-
-import { createChunks, writeChunkFiles } from '../utils/chunk.js'
-import { isMarkdown } from '../utils/novel.js'
-
-import { renderMarkdownVolumes } from './processor.markdown.js'
 
 import type { Config } from './config.js'
 
@@ -73,33 +67,4 @@ export const convertToMobi = async (config: Config, htmlPath: string) => {
   }
 
   return mobiPath
-}
-
-export const splitText = async (config: Config, filePath: string) => {
-  const basename = getBasename(filePath)
-  const content = await readFile(filePath, 'utf8')
-  if (!content?.trim()) throw new Error(`found no content in '${filePath}'`)
-
-  if (isMarkdown(filePath)) {
-    const volumes = await renderMarkdownVolumes(
-      content,
-      filePath,
-      config.novelFileSize,
-    )
-    if (!volumes.length) throw new Error(`found no content in '${filePath}'`)
-    return writeChunkFiles(volumes, basename, config, '.html')
-  }
-
-  const lines = content.replace(/\r/g, '').split('\n')
-  const chunks = createChunks(
-    lines,
-    config.novelFileSize,
-    (line) => line.length + 1,
-  )
-  return writeChunkFiles(
-    chunks.map((chunk) => chunk.join('\n')),
-    basename,
-    config,
-    '.txt',
-  )
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 
 import { loadConfig } from './core/config.js'
 import { convertBooks } from './core/converter.js'
-import { removeOrphaned } from './utils/file.js'
+import { removeOrphaned } from './utils/file.orphan.js'
 import { validateEnv } from './utils/kindle.js'
 
 const reportError = (error: unknown) => {

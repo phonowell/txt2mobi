@@ -1,17 +1,13 @@
 import { getBasename, glob, runConcurrent } from 'fire-keeper'
 
-import { cleanMangaNames, cleanNovelNames } from '../utils/file.js'
+import { cleanMangaNames, cleanNovelNames } from '../utils/file.clean.js'
 import { mobiExists, moveToKindle } from '../utils/kindle.js'
-import { isMarkdown, listNovelFiles } from '../utils/novel.js'
+import { listNovelFiles } from '../utils/novel.js'
 import { bookNameKey } from '../utils/serial.js'
 
-import {
-  convertToMobi,
-  fixEncoding,
-  processImages,
-  processText,
-  splitText,
-} from './processor.js'
+import { processImages } from './processor.images.js'
+import { convertToMobi } from './processor.mobi.js'
+import { splitText } from './processor.text.js'
 
 import type { Config } from './config.js'
 
@@ -20,8 +16,10 @@ const BOOK_CONCURRENCY = 3
 type Book = {
   source: string
   basename: string
-  render: () => Promise<string | null>
-}
+} & (
+  | { kind: 'manga' }
+  | { kind: 'novel'; existing: boolean; path: string | null }
+)
 
 const prepareManga = async (config: Config): Promise<Book[]> => {
   await cleanMangaNames(config)
@@ -31,8 +29,8 @@ const prepareManga = async (config: Config): Promise<Book[]> => {
 
   return sources.map((source) => ({
     source,
+    kind: 'manga',
     basename: getBasename(source),
-    render: () => processImages(config, source),
   }))
 }
 
@@ -41,27 +39,22 @@ const prepareNovels = async (
   errors: unknown[],
 ): Promise<Book[]> => {
   await cleanNovelNames(config)
-  await fixEncoding(config)
 
   const sources = await listNovelFiles(config.novelStorage)
   const books = await runConcurrent(
     BOOK_CONCURRENCY,
     sources.map((source) => async () => {
-      let volumes: string[]
       try {
-        volumes = await splitText(config, source)
+        const volumes = await splitText(config, source)
+        return volumes.map((volume) => ({
+          kind: 'novel' as const,
+          source,
+          ...volume,
+        }))
       } catch (error) {
         errors.push(error)
         return []
       }
-      return volumes.map((file) => ({
-        source,
-        basename: getBasename(file),
-        render: () =>
-          isMarkdown(source)
-            ? Promise.resolve(file)
-            : processText(config, file),
-      }))
     }),
   )
   return books.flat()
@@ -102,13 +95,20 @@ export const convertBooks = async (config: Config) => {
   let empty = 0
   await runConcurrent(
     BOOK_CONCURRENCY,
-    ready.map(({ basename, render }) => async () => {
+    ready.map((book) => async () => {
       try {
-        if (await mobiExists(config, basename)) {
+        if (
+          book.kind === 'novel'
+            ? book.existing
+            : await mobiExists(config, book.basename)
+        ) {
           existing += 1
           return
         }
-        const htmlPath = await render()
+        const htmlPath =
+          book.kind === 'manga'
+            ? await processImages(config, book.source)
+            : book.path
         if (!htmlPath) {
           empty += 1
           return

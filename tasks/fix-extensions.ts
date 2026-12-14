@@ -1,120 +1,38 @@
-import {
-  echo,
-  getDirname,
-  getExtname,
-  isExist,
-  run,
-  runConcurrent,
-} from 'fire-keeper'
+import { existsSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { Project } from 'ts-morph'
 
-import format from './format.js'
-import getTsFiles from './utils/getTsFiles.js'
+import format, { getTsFiles } from './format.js'
 
-import type { SourceFile, StringLiteral } from 'ts-morph'
-
-const EXTS = ['.ts', '.tsx', '.js', '.jsx']
-
-/** Check if file exists with any supported extension */
-const findExt = async (path: string): Promise<string | null> => {
-  for (const ext of EXTS) if (await isExist(`${path}${ext}`)) return ext
-  return null
-}
-
-/** Check if import is relative */
-const isRelative = (path: string): boolean =>
-  path.startsWith('../') || path.startsWith('./') || path.startsWith('@/')
-
-/** Process import/export module specifier */
-const processSpec = async (
-  spec: StringLiteral,
-  filePath: string,
-  type: 'import' | 'export',
-): Promise<boolean> => {
-  const path = spec.getLiteralValue()
-
-  if (!isRelative(path)) return false
-  if (getExtname(path)) return false
-
-  const foundExt = await findExt(
-    path.startsWith('@')
-      ? path.replace('@', './src')
-      : `${getDirname(filePath)}/${path}`,
-  )
-
-  if (!foundExt) {
-    echo(
-      'warn',
-      `⚠️ Cannot find file for '${type}': '${path}' in '${filePath}'`,
-    )
-    return false
+export default async () => {
+  const project = new Project()
+  const changed: string[] = []
+  for (const path of await getTsFiles()) {
+    const file = project.addSourceFileAtPath(path)
+    const declarations = [
+      ...file.getImportDeclarations(),
+      ...file.getExportDeclarations(),
+    ]
+    for (const declaration of declarations) {
+      const spec = declaration.getModuleSpecifier()
+      if (!spec) continue
+      const name = spec.getLiteralValue()
+      if (!/^(?:\.\.?|@)\//.test(name)) continue
+      if (/\.[jt]sx?$/.test(name)) continue
+      const base = name.startsWith('@/')
+        ? resolve('src', name.slice(2))
+        : resolve(dirname(path), name)
+      const ext = ['.ts', '.tsx', '.js', '.jsx'].find((ext) =>
+        existsSync(base + ext),
+      )
+      if (ext) spec.setLiteralValue(name + ext.replace('.ts', '.js'))
+      else if (!existsSync(base)) console.warn(`✗ ${path}:找不到 ${name}`)
+    }
+    if (!file.isSaved()) {
+      await file.save()
+      changed.push(path)
+    }
   }
-
-  const importExt = run(() => {
-    if (foundExt === '.ts') return '.js'
-    if (foundExt === '.tsx') return '.jsx'
-    return foundExt
-  })
-
-  const newPath = `${path}${importExt}`
-  spec.setLiteralValue(newPath)
-  echo('success', `✅ '${path}' → '${newPath}' in '${filePath}'`)
-  return true
+  await format(changed)
+  console.log(`✓ 修复 ${changed.length} 个文件`)
 }
-
-/** Fix import extensions in file */
-const fixFile = async (file: SourceFile): Promise<boolean> => {
-  const filePath = file.getFilePath()
-  let changed = false
-
-  for (const imp of file.getImportDeclarations()) {
-    if (await processSpec(imp.getModuleSpecifier(), filePath, 'import'))
-      changed = true
-  }
-
-  for (const exp of file.getExportDeclarations()) {
-    const spec = exp.getModuleSpecifier()
-    if (spec && (await processSpec(spec, filePath, 'export'))) changed = true
-  }
-
-  return changed
-}
-
-/** Analyze and fix single file */
-const analyze = async (project: Project, filePath: string): Promise<string> => {
-  const file = project.addSourceFileAtPath(filePath)
-  const changed = await fixFile(file)
-
-  if (!changed) return ''
-
-  await file.save()
-  return filePath
-}
-
-/** Main function */
-const main = async (src?: string | string[]): Promise<void> => {
-  echo('info', '🔧 Starting import extensions fix...')
-
-  const files = await getTsFiles(src)
-  if (!files.length) {
-    echo('info', '📁 No TypeScript files found.')
-    return
-  }
-
-  echo('info', `📁 Found '${files.length}' TypeScript files to process.`)
-
-  const project = new Project({
-    tsConfigFilePath: './tsconfig.json',
-    skipAddingFilesFromTsConfig: true,
-  })
-  const tasks = files.map((f) => () => analyze(project, f))
-  const changed = (await runConcurrent(5, tasks)).filter(Boolean)
-
-  if (changed.length > 0) {
-    echo('info', `✨ Fixed '${changed.length}' files, formatting...`)
-    await format(changed)
-    echo('success', '🎉 All done!')
-  } else echo('info', '✨ No files needed fixing.')
-}
-
-export default main

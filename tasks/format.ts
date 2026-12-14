@@ -1,15 +1,26 @@
-import { exec } from 'fire-keeper'
+import { execFileSync } from 'node:child_process'
+import { argv, glob } from 'fire-keeper'
 
-import getTsFiles from './utils/getTsFiles.js'
-
-const quote = (path: string) => `"${path.replace(/"/g, '\\"')}"`
-
-const main = async (listSource?: string | string[]): Promise<void> => {
-  const sources = await getTsFiles(listSource)
-  if (!sources.length) return
-
-  const quoted = sources.map(quote).join(' ')
-  await exec([`oxlint --fix ${quoted}`, `oxfmt ${quoted}`])
+export const getTsFiles = async () => {
+  const args = (await argv())._.slice(1).map(String)
+  const files = await glob(args.length ? args : './src/**/*.{ts,tsx}')
+  return files.filter((path) => /\.tsx?$/.test(path) && !path.endsWith('.d.ts'))
 }
 
-export default main
+export default async (files?: string[]) => {
+  const sources = files ?? (await getTsFiles())
+  if (!sources.length) return
+  for (const tool of ['oxlint', 'oxfmt']) {
+    const flags = tool === 'oxlint' ? ['--fix'] : []
+    execFileSync(
+      process.execPath,
+      [
+        `node_modules/${tool}/bin/${tool}`,
+        ...flags,
+        '--no-error-on-unmatched-pattern',
+        ...sources,
+      ],
+      { stdio: 'inherit' },
+    )
+  }
+}
