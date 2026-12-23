@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 import { getBasename, runConcurrent } from 'fire-keeper'
 
-import { isNovelFile } from './novel.js'
+import { isNovelFile } from './sources.js'
 import { bookNameKey, normalizeSerial } from './serial.js'
 
 import type { Config } from '../core/config.js'
@@ -44,7 +44,11 @@ export const removeOrphaned = async (config: Config) => {
   const mangaNames = new Set(
     mangaEntries
       .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
-      .map((entry) => bookNameKey(getBasename(entry.name))),
+      // 旧版本曾将最后一个点之后的目录名当作扩展名移除。
+      .flatMap(({ name }) => [
+        bookNameKey(name),
+        bookNameKey(getBasename(name)),
+      ]),
   )
   const novelNames = new Set(
     novelEntries

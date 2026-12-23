@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  mockGlob,
+  mockListImages,
   mockWrite,
   setupProcessorMocks,
 } from './processor-test-utils.js'
@@ -22,7 +22,7 @@ const config = {
 
 describe('processImages', () => {
   it('存在支持的图片格式时应写入 html 并返回目标路径', async () => {
-    mockGlob.mockResolvedValueOnce(['img1.jpg', 'img2.JPEG'])
+    mockListImages.mockResolvedValueOnce(['img1.jpg', 'img2.JPEG'])
     const mod = await import('../src/core/processor.images.js')
     const result = await mod.processImages(config, '/mock')
 
@@ -31,7 +31,7 @@ describe('processImages', () => {
   })
 
   it('无图片时应返回 null 且不写入 html', async () => {
-    mockGlob.mockResolvedValue([])
+    mockListImages.mockResolvedValue([])
     const mod = await import('../src/core/processor.images.js')
     const result = await mod.processImages(config, '/mock')
 

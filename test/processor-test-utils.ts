@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, vi } from 'vitest'
 
-import type * as fireKeeper from 'fire-keeper'
 import type * as fsPromises from 'node:fs/promises'
 export const mockWrite = vi.fn()
 export const mockRead = vi.fn<() => Promise<Buffer>>()
-export const mockGlob = vi.fn<() => Promise<string[]>>()
+export const mockListImages = vi.fn<() => Promise<string[]>>()
 /** mock: jimp.Jimp.read */
 export const mockJimpRead = vi.fn(() => ({
   width: 100,
@@ -23,10 +22,7 @@ export const mockIconv = {
 }
 export const mockChardetDetect = vi.fn(() => 'UTF-8')
 
-vi.mock('fire-keeper', async (importOriginal) => ({
-  ...(await importOriginal<typeof fireKeeper>()),
-  glob: mockGlob,
-}))
+vi.mock('../src/utils/sources.js', () => ({ listImages: mockListImages }))
 vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal<typeof fsPromises>()),
   readFile: mockRead,

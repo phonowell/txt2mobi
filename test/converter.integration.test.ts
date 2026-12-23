@@ -12,6 +12,8 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { Jimp } from 'jimp'
+import { removeOrphaned } from '../src/utils/file.orphan.js'
 import { convertBooks } from '../src/core/converter.js'
 
 const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }))
@@ -51,7 +53,67 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+const simulateKindlegen = () => {
+  spawn.mockImplementation((_executable: string, [htmlPath]: [string]) => {
+    const child = new EventEmitter()
+    void readFile(htmlPath, 'utf8')
+      .then((html) => writeFile(htmlPath.replace(/\.html$/, '.mobi'), html))
+      .then(
+        () => child.emit('close', 0),
+        (error: unknown) => child.emit('error', error),
+      )
+    return child
+  })
+}
+
 describe('convertBooks', () => {
+  it('清理前缀后漫画目录仍可扫描', async () => {
+    await mkdir(join(config.mangaStorage, '[番外].Vol'))
+    await mkdir(join(config.mangaStorage, 'Vol'))
+    await expect(convertBooks(config)).resolves.toMatchObject({
+      empty: 2,
+      errors: [],
+    })
+    expect((await readdir(config.mangaStorage)).sort()).toEqual([
+      'Vol',
+      'Vol 2',
+    ])
+  })
+
+  it('漫画按字面路径扫描，保留带点书名和旧版阅读记录', async () => {
+    config.mangaStorage = join(root, 'manga [A]')
+    const neighbor = join(root, 'manga A')
+    const book = join(config.mangaStorage, 'Vol.1[extra]')
+    await mkdir(book, { recursive: true })
+    await mkdir(join(neighbor, 'Other[extra]'), { recursive: true })
+    await mkdir(join(book, 'folder.jpg'))
+    await writeFile(
+      join(book, '1.PnG'),
+      await new Jimp({ width: 10, height: 20, color: 0xffffffff }).getBuffer(
+        'image/png',
+      ),
+    )
+    await writeFile(join(config.documents, 'Vol.mobi'), 'legacy')
+    await mkdir(join(config.documents, 'Vol.sdr'))
+    await mkdir(join(config.documents, 'Vol.1.sdr'))
+    simulateKindlegen()
+    await expect(convertBooks(config)).resolves.toMatchObject({
+      synced: 1,
+      errors: [],
+    })
+    expect(await readdir(neighbor)).toEqual(['Other[extra]'])
+    expect(await readdir(config.mangaStorage)).toEqual(['Vol.1'])
+    expect(
+      await readFile(join(config.documents, 'Vol.1.mobi'), 'utf8'),
+    ).toContain('data:image/jpeg;base64,')
+    await expect(removeOrphaned(config)).resolves.toBe(0)
+    await expect(convertBooks(config)).resolves.toMatchObject({
+      existing: 1,
+      synced: 0,
+      errors: [],
+    })
+  })
+
   it('按字面路径扫描并读取带方括号的小说目录', async () => {
     config.novelStorage = join(root, 'novel [A]')
     const neighbor = join(root, 'novel A')
@@ -59,16 +121,7 @@ describe('convertBooks', () => {
     await writeFile(join(config.novelStorage, 'Book.md'), '# 正确内容')
     await writeFile(join(neighbor, 'Book.md'), '# 相邻目录')
 
-    spawn.mockImplementation((_executable: string, [htmlPath]: [string]) => {
-      const child = new EventEmitter()
-      void readFile(htmlPath, 'utf8')
-        .then((html) => writeFile(htmlPath.replace(/\.html$/, '.mobi'), html))
-        .then(
-          () => child.emit('close', 0),
-          (error: unknown) => child.emit('error', error),
-        )
-      return child
-    })
+    simulateKindlegen()
 
     await expect(convertBooks(config)).resolves.toMatchObject({
       synced: 1,

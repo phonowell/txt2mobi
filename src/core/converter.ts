@@ -1,8 +1,9 @@
-import { getBasename, glob, runConcurrent } from 'fire-keeper'
+import { basename } from 'node:path'
+import { runConcurrent } from 'fire-keeper'
 
 import { cleanMangaNames, cleanNovelNames } from '../utils/file.clean.js'
 import { mobiExists, moveToKindle } from '../utils/kindle.js'
-import { listNovelFiles } from '../utils/novel.js'
+import { listMangaDirectories, listNovelFiles } from '../utils/sources.js'
 import { bookNameKey } from '../utils/serial.js'
 
 import { processImages } from './processor.images.js'
@@ -23,14 +24,12 @@ type Book = {
 
 const prepareManga = async (config: Config): Promise<Book[]> => {
   await cleanMangaNames(config)
-  const sources = await glob(`${config.mangaStorage}/*`, {
-    onlyDirectories: true,
-  })
+  const sources = await listMangaDirectories(config.mangaStorage)
 
   return sources.map((source) => ({
     source,
     kind: 'manga',
-    basename: getBasename(source),
+    basename: basename(source),
   }))
 }
 

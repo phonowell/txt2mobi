@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const glob = vi.fn()
+const listSources = vi.fn()
 const isExist = vi.fn()
 const rename = vi.fn()
 
 vi.mock('fire-keeper', () => ({
-  glob,
   getBasename: (p: string) =>
     p
       .split('/')
@@ -17,11 +16,14 @@ vi.mock('fire-keeper', () => ({
   rename,
 }))
 
-vi.mock('../src/utils/novel.js', () => ({ listNovelFiles: glob }))
+vi.mock('../src/utils/sources.js', () => ({
+  listMangaDirectories: listSources,
+  listNovelFiles: listSources,
+}))
 const fileUtils = await import('../src/utils/file.clean.js')
 beforeEach(() => {
   vi.clearAllMocks()
-  glob.mockResolvedValue([])
+  listSources.mockResolvedValue([])
   isExist.mockResolvedValue(false)
 })
 
@@ -38,7 +40,7 @@ const mockConfig = {
 
 describe('file utils - cleanMangaNames', () => {
   it('should rename directories with dirty names', async () => {
-    glob.mockResolvedValue(['/mock/manga/dirty[1]', '/mock/manga/clean'])
+    listSources.mockResolvedValue(['/mock/manga/dirty[1]', '/mock/manga/clean'])
     await fileUtils.cleanMangaNames(mockConfig)
     expect(rename).toHaveBeenCalledWith('/mock/manga/dirty[1]', 'dirty', {
       echo: false,
@@ -46,24 +48,24 @@ describe('file utils - cleanMangaNames', () => {
   })
 
   it('should skip already clean names', async () => {
-    glob.mockResolvedValue(['/mock/manga/clean'])
+    listSources.mockResolvedValue(['/mock/manga/clean'])
     await fileUtils.cleanMangaNames(mockConfig)
     expect(rename).not.toHaveBeenCalled()
   })
 
   it('should handle empty manga directory', async () => {
-    glob.mockResolvedValue([])
+    listSources.mockResolvedValue([])
     await fileUtils.cleanMangaNames(mockConfig)
     expect(rename).not.toHaveBeenCalled()
   })
 
-  it('should handle glob throwing error', async () => {
-    glob.mockRejectedValue(new Error('fail'))
+  it('should handle listSources throwing error', async () => {
+    listSources.mockRejectedValue(new Error('fail'))
     await expect(fileUtils.cleanMangaNames(mockConfig)).rejects.toThrow('fail')
   })
 
   it('should clean reserved characters and limit length', async () => {
-    glob.mockResolvedValue([
+    listSources.mockResolvedValue([
       '/mock/manga/dirty\\/:*?"<>|',
       `/mock/manga/${'b'.repeat(140)}`,
     ])
@@ -75,7 +77,7 @@ describe('file utils - cleanMangaNames', () => {
   })
 
   it('should avoid collisions by appending a numeric suffix', async () => {
-    glob.mockResolvedValue(['/mock/manga/[番外]', '/mock/manga/番外'])
+    listSources.mockResolvedValue(['/mock/manga/[番外]', '/mock/manga/番外'])
     isExist.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
     await fileUtils.cleanMangaNames(mockConfig)
 
@@ -90,7 +92,7 @@ describe('file utils - cleanMangaNames', () => {
 
 describe('file utils - cleanNovelNames', () => {
   it('should rename dirty files and skip clean ones', async () => {
-    glob.mockResolvedValue([
+    listSources.mockResolvedValue([
       '/mock/novel/dirty[1].txt',
       '/mock/novel/clean.txt',
     ])
@@ -105,17 +107,17 @@ describe('file utils - cleanNovelNames', () => {
 
   it('should handle empty directory and errors', async () => {
     // Test empty directory
-    glob.mockResolvedValue([])
+    listSources.mockResolvedValue([])
     await fileUtils.cleanNovelNames(mockConfig)
     expect(rename).not.toHaveBeenCalled()
 
-    // Test glob error
-    glob.mockRejectedValue(new Error('fail'))
+    // Test listSources error
+    listSources.mockRejectedValue(new Error('fail'))
     await expect(fileUtils.cleanNovelNames(mockConfig)).rejects.toThrow('fail')
   })
 
   it('should clean reserved characters and limit length', async () => {
-    glob.mockResolvedValue([
+    listSources.mockResolvedValue([
       '/mock/novel/dirty\\/:*?"<>|.txt',
       `/mock/novel/${'a'.repeat(140)}.txt`,
     ])
@@ -131,7 +133,7 @@ describe('file utils - cleanNovelNames', () => {
   })
 
   it.each(['.txt', '.MD'])('清理名称时保留 %s 后缀', async (extension) => {
-    glob.mockResolvedValue([`/mock/novel/[番外]测试书${extension}`])
+    listSources.mockResolvedValue([`/mock/novel/[番外]测试书${extension}`])
     await fileUtils.cleanNovelNames(mockConfig)
 
     const targetName = rename.mock.calls.at(0)?.[1]
@@ -139,7 +141,7 @@ describe('file utils - cleanNovelNames', () => {
   })
 
   it('should avoid collisions by appending a numeric suffix', async () => {
-    glob.mockResolvedValue(['/mock/novel/[番外].txt'])
+    listSources.mockResolvedValue(['/mock/novel/[番外].txt'])
     isExist.mockResolvedValueOnce(true).mockResolvedValueOnce(false)
     await fileUtils.cleanNovelNames(mockConfig)
 
