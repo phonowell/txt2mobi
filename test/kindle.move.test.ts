@@ -55,7 +55,7 @@ describe('moveToKindle', () => {
     await mkdir(join(config.documents, name))
 
     await expect(moveToKindle(config, source)).rejects.toMatchObject({
-      syscall: 'rename',
+      message: expect.stringContaining('未受管理'),
     })
 
     expect(await readdir(config.documents)).toEqual([name])

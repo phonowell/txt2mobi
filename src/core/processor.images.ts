@@ -22,8 +22,12 @@ const buildImageHtml = async (config: Config, imagePath: string) => {
   return `<p><img alt='' src='data:image/jpeg;base64,${buffer.toString('base64')}'></p>`
 }
 
-export const processImages = async (config: Config, source: string) => {
-  const imagePaths = sortByBasename(await listImages(source))
+export const processImages = async (
+  config: Config,
+  source: string,
+  images?: string[],
+) => {
+  const imagePaths = images ?? sortByBasename(await listImages(source))
   if (!imagePaths.length) return null
 
   const htmlElements = await runConcurrent(

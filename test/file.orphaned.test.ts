@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { digest, saveManifest } from '../src/utils/manifest.js'
 import { removeOrphaned } from '../src/utils/file.orphan.js'
 
 const config = {
@@ -37,42 +38,37 @@ afterEach(async () => {
 })
 
 describe('removeOrphaned', () => {
-  it('按字面路径删除孤儿，并保留有源漫画、小说分卷及其阅读数据', async () => {
-    await Promise.all([
-      mkdir(join(config.mangaStorage, 'Series1')),
-      writeFile(join(config.novelStorage, 'Novel-02.txt'), '正文'),
-      writeFile(join(config.novelStorage, 'Markdown.MD'), '# 正文'),
-      writeFile(join(config.documents, 'Series1.mobi'), ''),
-      writeFile(join(config.documents, 'Series[1].mobi'), ''),
-      writeFile(join(config.documents, 'Novel-02-01.mobi'), ''),
-      writeFile(join(config.documents, 'Markdown-01.mobi'), ''),
-      writeFile(join(config.documents, 'Novel-02.mobi'), ''),
-      writeFile(join(config.documents, 'Novel-01.mobi'), ''),
-      writeFile(join(config.documents, 'Other.epub'), ''),
-      mkdir(join(config.documents, 'Series1.sdr')),
-      mkdir(join(config.documents, 'Series[1].sdr')),
-      mkdir(join(config.documents, 'Other.sdr')),
-    ])
-
-    await expect(removeOrphaned(config)).resolves.toBe(4)
-
-    expect((await readdir(config.documents)).sort()).toEqual([
-      'Markdown-01.mobi',
-      'Novel-02-01.mobi',
-      'Novel-02.mobi',
+  it('空源只清理清单中内容未变的 MOBI，保留所有阅读数据和外部书籍', async () => {
+    const record = { input: digest('source'), output: digest('ours') }
+    await saveManifest(
+      config.documents,
+      new Map([
+        ['Series[1]', record],
+        ['Changed', record],
+      ]),
+    )
+    for (const name of [
+      'Series[1].mobi',
       'Other.epub',
-      'Series1.mobi',
-      'Series1.sdr',
+      'Other.azw3',
+      'Outside.mobi',
     ])
-  })
-
-  it('源目录确实为空时仍会清理孤儿', async () => {
-    await writeFile(join(config.documents, 'Missing.mobi'), '')
-    await mkdir(join(config.documents, 'Missing.sdr'))
-
-    await removeOrphaned(config)
-
-    expect(await readdir(config.documents)).toEqual([])
+      await writeFile(join(config.documents, name), 'ours')
+    await writeFile(join(config.documents, 'Changed.mobi'), 'external')
+    for (const name of ['Series[1].sdr', 'Other.sdr', 'Unknown.sdr'])
+      await mkdir(join(config.documents, name))
+    vi.spyOn(console, 'warn').mockReturnValue(undefined)
+    await expect(removeOrphaned(config, new Set())).resolves.toBe(1)
+    expect((await readdir(config.documents)).sort()).toEqual([
+      '.txt2mobi.json',
+      'Changed.mobi',
+      'Other.azw3',
+      'Other.epub',
+      'Other.sdr',
+      'Outside.mobi',
+      'Series[1].sdr',
+      'Unknown.sdr',
+    ])
   })
 
   it.each(['mangaStorage', 'novelStorage'] as const)(
@@ -83,7 +79,7 @@ describe('removeOrphaned', () => {
       await writeFile(join(config.documents, 'Book.mobi'), '')
       await mkdir(join(config.documents, 'Book.sdr'))
 
-      await removeOrphaned(config)
+      await removeOrphaned(config, new Set())
       expect(warn).toHaveBeenCalledExactlyOnceWith(
         `! 跳过清理，找不到源目录 '${config[key]}'`,
       )
@@ -98,7 +94,7 @@ describe('removeOrphaned', () => {
     await rm(config.mangaStorage, { recursive: true })
     await writeFile(config.mangaStorage, '')
 
-    await expect(removeOrphaned(config)).rejects.toMatchObject({
+    await expect(removeOrphaned(config, new Set())).rejects.toMatchObject({
       code: 'ENOTDIR',
       path: config.mangaStorage,
     })

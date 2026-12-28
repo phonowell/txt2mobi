@@ -25,18 +25,18 @@ const main = async () => {
   const temp = await mkdtemp(join(config.temp, 'run-'))
   const summary: string[] = []
   try {
-    const { synced, existing, empty, errors } = await convertBooks({
+    const { expected, synced, existing, empty, errors } = await convertBooks({
       ...config,
       temp,
     })
-    summary.push(`新增 ${synced}`, `已存在 ${existing}`)
+    summary.push(`已同步 ${synced}`, `已存在 ${existing}`)
     if (empty) summary.push(`无内容 ${empty}`)
     if (errors.length) {
       process.exitCode = 1
       for (const error of errors) reportError(error)
       summary.push(`错误 ${errors.length}`)
     } else {
-      const removed = await removeOrphaned(config)
+      const removed = await removeOrphaned(config, expected)
       if (removed) summary.push(`清理 ${removed} 项`)
     }
   } finally {

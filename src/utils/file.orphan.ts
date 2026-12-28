@@ -1,25 +1,12 @@
 import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { getBasename, runConcurrent } from 'fire-keeper'
+import { getBasename } from 'fire-keeper'
 
-import { isNovelFile } from './sources.js'
-import { bookNameKey, normalizeSerial } from './serial.js'
+import { fileDigest, loadManifest, saveManifest } from './manifest.js'
+import { bookNameKey } from './serial.js'
 
 import type { Config } from '../core/config.js'
-
-const removeEntries = async (
-  directory: string,
-  names: string[],
-  recursive = false,
-) => {
-  if (!names.length) return
-  const paths = names.map((name) => join(directory, name))
-  await runConcurrent(
-    5,
-    paths.map((path) => () => rm(path, { force: true, recursive })),
-  )
-}
 
 const readSourceDirectory = async (directory: string) => {
   try {
@@ -33,7 +20,10 @@ const readSourceDirectory = async (directory: string) => {
   }
 }
 
-export const removeOrphaned = async (config: Config) => {
+export const removeOrphaned = async (
+  config: Config,
+  expected: ReadonlySet<string>,
+) => {
   const [mangaEntries, novelEntries, documents] = await Promise.all([
     readSourceDirectory(config.mangaStorage),
     readSourceDirectory(config.novelStorage),
@@ -50,41 +40,31 @@ export const removeOrphaned = async (config: Config) => {
         bookNameKey(getBasename(name)),
       ]),
   )
-  const novelNames = new Set(
-    novelEntries
-      .filter(
-        (entry) =>
-          (entry.isFile() || entry.isSymbolicLink()) && isNovelFile(entry.name),
-      )
-      .map((entry) => bookNameKey(getBasename(entry.name))),
-  )
-  const mobiNames = new Set<string>()
-  const orphanedMobis: string[] = []
+  const manifest = await loadManifest(config.documents)
+  const present = new Set<string>()
+  let removed = 0
   for (const entry of documents) {
-    if (
-      !(entry.isFile() || entry.isSymbolicLink()) ||
-      !entry.name.endsWith('.mobi')
-    )
+    if (!entry.isFile() || !entry.name.endsWith('.mobi')) continue
+    const name = entry.name.slice(0, -5)
+    const record = manifest.get(name)
+    if (!record) continue
+    const key = bookNameKey(name)
+    if (expected.has(key) || mangaNames.has(key)) {
+      present.add(name)
       continue
-    const name = bookNameKey(getBasename(entry.name))
-    if (
-      mangaNames.has(name) ||
-      novelNames.has(name) ||
-      novelNames.has(normalizeSerial(name))
-    )
-      mobiNames.add(name)
-    else orphanedMobis.push(entry.name)
+    }
+    const path = join(config.documents, entry.name)
+    if ((await fileDigest(path)) !== record.output) {
+      console.warn(`! 设备文件已被修改，跳过清理 '${path}'`)
+      continue
+    }
+    await rm(path)
+    removed++
   }
-  await removeEntries(config.documents, orphanedMobis)
-
-  const orphanedSdr = documents
-    .filter(
-      (entry) =>
-        entry.isDirectory() &&
-        entry.name.endsWith('.sdr') &&
-        !mobiNames.has(bookNameKey(getBasename(entry.name))),
-    )
-    .map((entry) => entry.name)
-  await removeEntries(config.documents, orphanedSdr, true)
-  return orphanedMobis.length + orphanedSdr.length
+  if (present.size !== manifest.size) {
+    for (const name of manifest.keys())
+      if (!present.has(name)) manifest.delete(name)
+    await saveManifest(config.documents, manifest)
+  }
+  return removed
 }
