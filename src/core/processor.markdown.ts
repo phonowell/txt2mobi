@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
 import { isMissing } from '../utils/errors.js'
-import { runConcurrent } from 'fire-keeper'
+import type { BatchRunner } from '../utils/parallel.js'
 import { Marked } from 'marked'
 
 import { createChunks } from '../utils/chunk.js'
@@ -20,6 +20,7 @@ export const renderMarkdownVolumes = async (
   content: string,
   filePath: string,
   fileSize: number,
+  runBatch: BatchRunner,
 ) => {
   const tokens = markdown.lexer(content)
   const baseUrl = pathToFileURL(filePath).href
@@ -41,7 +42,7 @@ export const renderMarkdownVolumes = async (
       }
     })
   })
-  await runConcurrent(5, imageTasks)
+  await runBatch(imageTasks)
 
   const blocks = tokens.filter((token) => token.raw.trim())
   const volumes = createChunks(blocks, fileSize, (token) => token.raw.length)

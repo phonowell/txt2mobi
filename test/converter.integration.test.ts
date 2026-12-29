@@ -341,6 +341,31 @@ it('规范化名称时不替换失效链接', async () => {
   expect(await readdir(config.novelStorage)).toContain('Book 2.txt')
 })
 
+it('多本漫画共享五个图片处理名额', async () => {
+  simulateKindlegen()
+  const page = await new Jimp({ width: 2, height: 2 }).getBuffer('image/png')
+  for (const name of ['A', 'B', 'C']) {
+    const book = join(config.mangaStorage, name)
+    await mkdir(book)
+    for (let i = 0; i < 5; i++) await writeFile(join(book, i + '.png'), page)
+  }
+  let active = 0,
+    peak = 0
+  const read = Jimp.read.bind(Jimp)
+  const spy = vi.spyOn(Jimp, 'read').mockImplementation(async (...args) => {
+    peak = Math.max(peak, ++active)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    active--
+    return read(...args)
+  })
+  try {
+    expect(await convertBooks(config)).toMatchObject({ synced: 3, errors: [] })
+    expect(peak).toBe(5)
+  } finally {
+    spy.mockRestore()
+  }
+})
+
 it.skipIf(process.platform === 'win32')(
   '去除保留字符后一次规范化书名，重跑不换卷',
   async () => {

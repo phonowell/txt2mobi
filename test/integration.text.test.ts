@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
+import { createBatchRunner } from '../src/utils/parallel.js'
 
 import { splitText } from '../src/core/processor.text.js'
 
@@ -46,7 +47,12 @@ describe('splitText 集成', () => {
       'utf-8',
     )
 
-    const volumes = await splitText(cfg, txtPath, new Map())
+    const volumes = await splitText(
+      cfg,
+      txtPath,
+      new Map(),
+      createBatchRunner(),
+    )
 
     expect(volumes.map(htmlPath)[0]).toBe(join(dir, '小说-01.html'))
     const html = await readFile(join(dir, '小说-01.html'), 'utf-8')
@@ -61,7 +67,12 @@ describe('splitText 集成', () => {
     const txtPath = join(dir, '空.txt')
     await writeFile(txtPath, '![封面](a.png)', 'utf-8')
 
-    const [result] = await splitText(cfg, txtPath, new Map())
+    const [result] = await splitText(
+      cfg,
+      txtPath,
+      new Map(),
+      createBatchRunner(),
+    )
 
     expect(result?.volume).toBeDefined()
     expect(await readFile(join(dir, '空-01.html'), 'utf8')).toContain(
@@ -78,6 +89,7 @@ it('TXT 按行分卷，保留顺序和两位卷号', async () => {
     { ...cfg, novelFileSize: 2 },
     source,
     new Map(),
+    createBatchRunner(),
   )
   expect(volumes.map(htmlPath)).toEqual(
     ['01', '02', '03'].map((n) => join(dir, `小说-${n}.html`)),
@@ -93,9 +105,9 @@ it('空小说无法分卷', async () => {
   const cfg = await config()
   const source = join(dir, '空.txt')
   await writeFile(source, '')
-  await expect(splitText(cfg, source, new Map())).rejects.toThrow(
-    'found no content',
-  )
+  await expect(
+    splitText(cfg, source, new Map(), createBatchRunner()),
+  ).rejects.toThrow('found no content')
 })
 
 it('Markdown 按完整块分卷，并保留引用链接与本地插图', async () => {
@@ -125,6 +137,7 @@ it('Markdown 按完整块分卷，并保留引用链接与本地插图', async (
     { ...cfg, novelFileSize: 18 },
     source,
     new Map(),
+    createBatchRunner(),
   )
   const html = await Promise.all(
     volumes.map((v) => readFile(htmlPath(v), 'utf8')),

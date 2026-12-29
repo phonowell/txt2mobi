@@ -37,6 +37,8 @@ pnpm start
 
 ## 维护
 
+单次运行最多同时执行 3 个 `kindlegen` 进程，漫画图片、Markdown 插图和小说分卷准备共用 5 个并发名额。
+
 运行 `pnpm check` 检查代码、测试并构建。运行 `pnpm task` 可选择补全相对路径的导入后缀、格式化、统一换行符或升级未锁定版本的依赖。前两项默认处理 `src/`，也可指定文件，例如 `pnpm task fix-extensions test/file.clean.test.ts`。
 
 ## 项目链接

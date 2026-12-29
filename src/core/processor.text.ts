@@ -1,5 +1,5 @@
 import { parse } from 'node:path'
-import { runConcurrent } from 'fire-keeper'
+import type { BatchRunner } from '../utils/parallel.js'
 
 import { createChunks } from '../utils/chunk.js'
 import { formatHtmlLines, writeHtml } from '../utils/format.js'
@@ -14,11 +14,17 @@ export const splitText = async (
   config: Config,
   source: string,
   manifest: Manifest,
+  runBatch: BatchRunner,
 ) => {
   const content = await readNovel(source)
   const markdown = isMarkdown(source)
   const volumes = markdown
-    ? await renderMarkdownVolumes(content, source, config.novelFileSize)
+    ? await renderMarkdownVolumes(
+        content,
+        source,
+        config.novelFileSize,
+        runBatch,
+      )
     : createChunks(
         content.replace(/\r/g, '').split('\n'),
         config.novelFileSize,
@@ -28,8 +34,7 @@ export const splitText = async (
     throw new Error(`found no content in '${source}'`)
 
   const { name } = parse(source)
-  return runConcurrent(
-    5,
+  return runBatch(
     volumes.map((part, index) => async () => {
       const basename = `${name}-${String(index + 1).padStart(2, '0')}`
       const body = markdown ? part : formatHtmlLines(part).join('\n')

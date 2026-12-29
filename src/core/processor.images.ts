@@ -2,12 +2,10 @@ import { basename } from 'node:path'
 import { prepareVolume } from '../utils/kindle.js'
 import { digest, fileDigest, type Manifest } from '../utils/manifest.js'
 import { listImages } from '../utils/sources.js'
-import { runConcurrent } from 'fire-keeper'
+import type { BatchRunner } from '../utils/parallel.js'
 import { Jimp } from 'jimp'
 import { sortByBasename, writeHtml } from '../utils/format.js'
 import type { Config } from './config.js'
-
-const IMAGE_CONCURRENCY = 5
 
 const buildImageHtml = async (config: Config, imagePath: string) => {
   const image = await Jimp.read(imagePath)
@@ -28,6 +26,7 @@ export const processImages = async (
   config: Config,
   source: string,
   manifest: Manifest,
+  runBatch: BatchRunner,
 ) => {
   const images = sortByBasename(await listImages(source))
   if (!images.length) return 'empty' as const
@@ -39,8 +38,7 @@ export const processImages = async (
   )
   const name = basename(source)
   return prepareVolume(config, manifest, name, input, async () => {
-    const html = await runConcurrent(
-      IMAGE_CONCURRENCY,
+    const html = await runBatch(
       images.map((path) => () => buildImageHtml(config, path)),
     )
     return writeHtml(config.temp, name, html.join('\n'))

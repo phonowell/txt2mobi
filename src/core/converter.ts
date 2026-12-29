@@ -15,6 +15,7 @@ import {
   listNovelFiles,
 } from '../utils/sources.js'
 
+import { createBatchRunner, type BatchRunner } from '../utils/parallel.js'
 import { processImages } from './processor.images.js'
 import { convertToMobi } from './processor.mobi.js'
 import { splitText } from './processor.text.js'
@@ -37,6 +38,7 @@ const prepareNovels = async (
   config: Config,
   errors: unknown[],
   manifest: Manifest,
+  runBatch: BatchRunner,
 ) => {
   await cleanNovelNames(config)
 
@@ -45,7 +47,7 @@ const prepareNovels = async (
     BOOK_CONCURRENCY,
     sources.map((source) => async () => {
       try {
-        const volumes = await splitText(config, source, manifest)
+        const volumes = await splitText(config, source, manifest, runBatch)
         return volumes.map((volume) => ({
           source,
           ...volume,
@@ -62,9 +64,10 @@ const prepareNovels = async (
 export const convertBooks = async (config: Config) => {
   const manifest = await loadManifest(config.documents)
   const errors: unknown[] = []
+  const runBatch = createBatchRunner()
   const groups = await Promise.allSettled([
     prepareManga(config),
-    prepareNovels(config, errors, manifest),
+    prepareNovels(config, errors, manifest, runBatch),
   ])
   type Book = Awaited<
     ReturnType<typeof prepareManga | typeof prepareNovels>
@@ -103,7 +106,7 @@ export const convertBooks = async (config: Config) => {
         const volume =
           'volume' in book
             ? book.volume
-            : await processImages(config, book.source, manifest)
+            : await processImages(config, book.source, manifest, runBatch)
         if (volume === 'existing') {
           existing += 1
           return
