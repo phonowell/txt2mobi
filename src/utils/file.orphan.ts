@@ -1,82 +1,69 @@
 import { readdir, rm } from 'node:fs/promises'
-import { join, parse } from 'node:path'
+import { join } from 'node:path'
 
-import { isMissing } from './errors.js'
+import { isMissing, statEntry } from './errors.js'
 import { fileDigest, loadManifest, saveManifest } from './manifest.js'
-import { bookNameKey, isNovelFile, linkTarget } from './sources.js'
+import {
+  bookNameKey,
+  listNovelFiles,
+  novelNameKey,
+  createSourceIndex,
+} from './sources.js'
 
 import type { Config } from '../core/config.js'
 
-const readSourceDirectory = async (directory: string) => {
-  try {
-    return await readdir(directory, { withFileTypes: true })
-  } catch (error) {
-    if (isMissing(error)) {
-      console.warn(`! 跳过清理，找不到源目录 '${directory}'`)
-      return null
-    }
-    throw error
-  }
+const skipMissing = (directory: string) => (error: unknown) => {
+  if (!isMissing(error)) throw error
+  console.warn(`! 跳过清理，找不到源目录 '${directory}'`)
+  return null
 }
 
 export const removeOrphaned = async (
   config: Config,
-  expected: ReadonlySet<string>,
+  expected: { volumes: ReadonlySet<string>; novels: ReadonlySet<string> },
 ) => {
-  const [mangaEntries, novelEntries, documents] = await Promise.all([
-    readSourceDirectory(config.mangaStorage),
-    readSourceDirectory(config.novelStorage),
-    readdir(config.documents, { withFileTypes: true }),
+  const protectedSources = createSourceIndex()
+  const [mangaEntries, novels] = await Promise.all([
+    // 漫画目录或链接本身就能证明同名书仍需保留，无需访问链接目标。
+    readdir(config.mangaStorage, { withFileTypes: true }).catch(
+      skipMissing(config.mangaStorage),
+    ),
+    listNovelFiles(config.novelStorage, protectedSources.novels).catch(
+      skipMissing(config.novelStorage),
+    ),
   ])
-  if (!mangaEntries || !novelEntries) return 0
+  if (!mangaEntries || !novels) return 0
 
-  const mangaNames = new Set(
-    mangaEntries
-      .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
-      // 扫描会跳过暂时失效的链接，清理时仍保护完整同名书籍。
-      .map(({ name }) => bookNameKey(name)),
-  )
-  // 扫描后链接可能恢复，不能仅凭清理时可读就认定本轮已完成分卷。
-  const skippedNovels = new Set<string>()
-  for (const entry of novelEntries) {
-    if (!entry.isSymbolicLink() || !isNovelFile(entry.name)) continue
-    const name = bookNameKey(parse(entry.name).name)
-    if (
-      !expected.has(name + '-01') ||
-      !(await linkTarget(join(config.novelStorage, entry.name)))?.isFile()
-    )
-      skippedNovels.add(name)
+  for (const entry of mangaEntries) {
+    if (entry.isDirectory() || entry.isSymbolicLink())
+      protectedSources.manga.set(
+        bookNameKey(entry.name),
+        join(config.mangaStorage, entry.name),
+      )
+  }
+  // 扫描后新增或恢复的来源尚未分卷。
+  for (const source of novels) {
+    if (!expected.novels.has(source))
+      protectedSources.novels.set(novelNameKey(source), source)
   }
   const manifest = await loadManifest(config.documents)
-  const present = new Set<string>()
+  const initialSize = manifest.size
   let removed = 0
-  for (const entry of documents) {
-    if (!entry.isFile() || !entry.name.endsWith('.mobi')) continue
-    const name = entry.name.slice(0, -5)
-    const record = manifest.get(name)
-    if (!record) continue
-    const key = bookNameKey(name)
-    const novel = /^(.*)-[0-9]{2,}$/s.exec(key)?.[1]
-    if (
-      expected.has(key) ||
-      mangaNames.has(key) ||
-      (novel !== undefined && skippedNovels.has(novel))
-    ) {
-      present.add(name)
-      continue
+  for (const [key, record] of manifest) {
+    const path = join(config.documents, record.name + '.mobi')
+    const file = await statEntry(path)
+    if (file?.isFile()) {
+      if (expected.volumes.has(key) || protectedSources.owner(key)) continue
+      if ((await fileDigest(path)) !== record.output) {
+        console.warn(`! 设备文件已被修改，跳过清理 '${path}'`)
+      } else {
+        await rm(path)
+        removed++
+      }
     }
-    const path = join(config.documents, entry.name)
-    if ((await fileDigest(path)) !== record.output) {
-      console.warn(`! 设备文件已被修改，跳过清理 '${path}'`)
-      continue
-    }
-    await rm(path)
-    removed++
+    manifest.delete(key)
   }
-  if (present.size !== manifest.size) {
-    for (const name of manifest.keys())
-      if (!present.has(name)) manifest.delete(name)
+  if (manifest.size !== initialSize)
     await saveManifest(config.documents, manifest)
-  }
   return removed
 }

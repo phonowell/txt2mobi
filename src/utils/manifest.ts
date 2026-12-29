@@ -3,8 +3,9 @@ import { createReadStream } from 'node:fs'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isMissing } from './errors.js'
+import { bookNameKey } from './sources.js'
 
-type RecordEntry = { input: string; output: string }
+type RecordEntry = { name: string; input: string; output: string }
 export type Manifest = Map<string, RecordEntry>
 const filename = '.txt2mobi.json'
 
@@ -40,7 +41,10 @@ export const loadManifest = async (directory: string): Promise<Manifest> => {
       typeof entry.output !== 'string'
     )
       throw new Error(`同步清单损坏 '${path}'`)
-    manifest.set(name, { input: entry.input, output: entry.output })
+    const key = bookNameKey(name)
+    if (!name || /[\\/:\0]/.test(name) || manifest.has(key))
+      throw new Error(`同步清单名称无效或重复 '${name}'`)
+    manifest.set(key, { name, input: entry.input, output: entry.output })
   }
   return manifest
 }
@@ -48,7 +52,11 @@ export const loadManifest = async (directory: string): Promise<Manifest> => {
 export const saveManifest = async (directory: string, manifest: Manifest) => {
   const staged = join(directory, `.txt2mobi-${randomUUID()}.tmp`)
   try {
-    await writeFile(staged, JSON.stringify(Object.fromEntries(manifest)))
+    const entries = Array.from(manifest.values(), ({ name, ...record }) => [
+      name,
+      record,
+    ])
+    await writeFile(staged, JSON.stringify(Object.fromEntries(entries)))
     await rename(staged, join(directory, filename))
   } finally {
     await rm(staged, { force: true })

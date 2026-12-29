@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { copyFile, rename, rm, lstat } from 'node:fs/promises'
+import { copyFile, rename, rm } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
-import { isMissing } from './errors.js'
+import { bookNameKey } from './sources.js'
+import { statEntry } from './errors.js'
 import { isExist } from 'fire-keeper'
 
 import { fileDigest, type Manifest } from './manifest.js'
@@ -15,28 +16,24 @@ export const validateEnv = async (config: Config) => {
     throw new Error(`Kindle 未挂载，找不到 '${config.documents}'`)
 }
 
-const targetFile = (path: string) =>
-  lstat(path).catch((error: unknown) => {
-    if (isMissing(error)) return null
-    throw error
-  })
-
 export const prepareVolume = async (
   config: Config,
   manifest: Manifest,
-  name: string,
+  requestedName: string,
   input: string,
-  write: () => Promise<string>,
+  write: (name: string) => Promise<string>,
 ) => {
-  if (manifest.get(name)?.input === input) {
-    const file = await targetFile(join(config.documents, `${name}.mobi`))
+  const previous = manifest.get(bookNameKey(requestedName))
+  const name = previous?.name ?? requestedName
+  if (previous?.input === input) {
+    const file = await statEntry(join(config.documents, `${name}.mobi`))
     if (file?.isFile() && file.size > 0) return 'existing' as const
   }
-  return { input, path: await write() }
+  return { name, input, path: await write(name) }
 }
 
 const verifyTarget = async (path: string, previous?: string) => {
-  const file = await targetFile(path)
+  const file = await statEntry(path)
   if (!file || (file.isFile() && !file.size)) return
   if (!file.isFile() || !previous)
     throw new Error(`同名文件未受管理，请先移走或改名 '${path}'`)

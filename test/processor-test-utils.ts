@@ -14,7 +14,10 @@ export const mockJimpRead = vi.fn(() => ({
     Promise.resolve(Buffer.from('mock', 'utf-8')),
   ),
 }))
-vi.mock('../src/utils/sources.js', () => ({ listImages: mockListImages }))
+vi.mock(import('../src/utils/sources.js'), async (original) => ({
+  ...(await original()),
+  listImages: mockListImages,
+}))
 vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal<typeof fsPromises>()),
   writeFile: mockWrite,

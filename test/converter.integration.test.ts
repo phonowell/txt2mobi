@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  rename,
   rm,
   symlink,
   readlink,
@@ -108,7 +109,12 @@ describe('convertBooks', () => {
     expect(
       await readFile(join(config.documents, 'Vol.1.mobi'), 'utf8'),
     ).toContain('data:image/jpeg;base64,')
-    await expect(removeOrphaned(config, new Set(['vol.1']))).resolves.toBe(0)
+    await expect(
+      removeOrphaned(config, {
+        volumes: new Set(['vol.1']),
+        novels: new Set(),
+      }),
+    ).resolves.toBe(0)
     expect(await readFile(join(config.documents, 'Vol.mobi'), 'utf8')).toBe(
       'legacy',
     )
@@ -330,6 +336,65 @@ it('设备上的书被替换后拒绝更新', async () => {
   expect(await readFile(target, 'utf8')).toBe('external')
 })
 
+it('空白分卷不保留旧正文，后续卷号不变', async () => {
+  simulateKindlegen()
+  const book = join(config.novelStorage, 'Story.txt')
+  await writeFile(book, 'abc\nold\nxyz')
+  expect((await convertBooks(config)).synced).toBe(3)
+  await writeFile(book, 'abc\n   \nxyz')
+  const result = await convertBooks(config)
+  expect(result).toMatchObject({ existing: 2, empty: 1, errors: [] })
+  expect(await removeOrphaned(config, result.expected)).toBe(1)
+  expect(await readdir(config.documents)).not.toContain('Story-02.mobi')
+  expect(
+    await readFile(join(config.documents, 'Story-03.mobi'), 'utf8'),
+  ).toContain('xyz')
+})
+
+it('离线小说禁止同名漫画覆盖，其他书继续同步', async () => {
+  simulateKindlegen()
+  const source = join(config.novelStorage, 'Story.txt')
+  const target = join(root, 'online')
+  await writeFile(target, 'abc\nold')
+  await symlink(target, source, 'file')
+  expect((await convertBooks(config)).synced).toBe(2)
+  await rm(target)
+  const manga = join(config.mangaStorage, 'Story-02')
+  await mkdir(manga)
+  await writeFile(
+    join(manga, '1.png'),
+    await new Jimp({ width: 2, height: 2 }).getBuffer('image/png'),
+  )
+  await writeFile(join(config.novelStorage, 'Other.txt'), 'abc')
+  const result = await convertBooks(config)
+  expect(
+    await readFile(join(config.documents, 'Story-02.mobi'), 'utf8'),
+  ).toContain('old')
+  expect(result).toMatchObject({
+    synced: 1,
+    errors: [
+      expect.objectContaining({
+        message: expect.stringContaining('Story-02.mobi'),
+      }),
+    ],
+  })
+})
+
+it('离线漫画阻止同名小说的全部分卷写入', async () => {
+  simulateKindlegen()
+  await symlink(
+    join(root, 'offline'),
+    join(config.mangaStorage, 'story-02'),
+    'junction',
+  )
+  await writeFile(join(config.novelStorage, 'Story.txt'), 'abc\ndef')
+  expect(await convertBooks(config)).toMatchObject({
+    synced: 0,
+    errors: [expect.any(Error)],
+  })
+  expect(spawn).not.toHaveBeenCalled()
+})
+
 it('规范化名称时不替换失效链接', async () => {
   simulateKindlegen()
   const target = join(root, 'offline')
@@ -364,6 +429,184 @@ it('多本漫画共享五个图片处理名额', async () => {
   } finally {
     spy.mockRestore()
   }
+})
+
+it('首卷空白时按实际处理的小说清理，离线后链接消失仍保护本轮旧卷', async () => {
+  simulateKindlegen()
+  const target = join(root, 'online')
+  const link = join(config.novelStorage, 'Book.txt')
+  await symlink(target, link, 'file')
+  await writeFile(target, 'old\nabc')
+  expect((await convertBooks(config)).synced).toBe(2)
+  await writeFile(target, '   \nabc')
+  const updated = await convertBooks(config)
+  expect(updated.errors).toEqual([])
+  expect(await removeOrphaned(config, updated.expected)).toBe(1)
+  await rm(target)
+  const offline = await convertBooks(config)
+  expect(offline.errors).toEqual([])
+  await rm(link)
+  expect(await removeOrphaned(config, offline.expected)).toBe(0)
+  expect(await readdir(config.documents)).toContain('Book-02.mobi')
+})
+
+it('分卷失败的小说仍占用旧卷，阻止同名 Markdown 混书', async () => {
+  simulateKindlegen()
+  const txt = join(config.novelStorage, 'A.txt')
+  await writeFile(txt, 'abc\ndef')
+  expect((await convertBooks(config)).synced).toBe(2)
+  await writeFile(txt, '')
+  await writeFile(join(config.novelStorage, 'A.md'), '# New\n\n# More')
+  await writeFile(join(config.novelStorage, 'Other.txt'), 'xyz')
+  const result = await convertBooks(config)
+  expect(result.synced).toBe(1)
+  expect(result.errors).toContainEqual(
+    expect.objectContaining({
+      message: expect.stringContaining('duplicate MOBI name'),
+    }),
+  )
+  for (const [n, text] of [
+    ['01', 'abc'],
+    ['02', 'def'],
+  ])
+    expect(
+      await readFile(join(config.documents, 'A-' + n + '.mobi'), 'utf8'),
+    ).toContain(text)
+  expect(await readdir(config.documents)).toContain('Other-01.mobi')
+})
+
+it.each(['novelStorage', 'mangaStorage'] as const)(
+  '缺失 %s 时不允许另一来源接管旧卷',
+  async (key) => {
+    simulateKindlegen()
+    const txt = join(config.novelStorage, 'A.txt')
+    const manga = join(config.mangaStorage, 'A-01')
+    const createManga = async () => {
+      await mkdir(manga)
+      await writeFile(
+        join(manga, '1.png'),
+        await new Jimp({ width: 2, height: 2 }).getBuffer('image/png'),
+      )
+    }
+    if (key === 'novelStorage') await writeFile(txt, 'abc')
+    else await createManga()
+    expect((await convertBooks(config)).synced).toBe(1)
+    const file = join(config.documents, 'A-01.mobi')
+    const before = await readFile(file)
+    await rename(config[key], join(root, 'offline'))
+    if (key === 'novelStorage') await createManga()
+    else await writeFile(txt, 'abc')
+    spawn.mockClear()
+    await expect(convertBooks(config)).rejects.toMatchObject({
+      code: 'ENOENT',
+      path: config[key],
+    })
+    expect(spawn).not.toHaveBeenCalled()
+    expect(await readFile(file)).toEqual(before)
+  },
+)
+
+it('只改大小写复用原卷和清单，更新时仍校验设备内容', async () => {
+  simulateKindlegen()
+  const old = join(config.novelStorage, 'Book.txt')
+  const next = join(config.novelStorage, 'book.txt')
+  await writeFile(old, 'abc')
+  expect((await convertBooks(config)).synced).toBe(1)
+  await rename(old, next)
+  expect(await convertBooks(config)).toMatchObject({
+    existing: 1,
+    synced: 0,
+    errors: [],
+  })
+  await writeFile(next, 'xyz')
+  const result = await convertBooks(config)
+  expect(result).toMatchObject({ synced: 1, errors: [] })
+  expect(await removeOrphaned(config, result.expected)).toBe(0)
+  const file = join(config.documents, 'Book-01.mobi')
+  expect(await readFile(file, 'utf8')).toContain('xyz')
+  expect((await readdir(config.documents)).sort()).toEqual([
+    '.txt2mobi.json',
+    'Book-01.mobi',
+  ])
+  await writeFile(file, 'external')
+  await writeFile(next, 'new')
+  expect((await convertBooks(config)).errors[0]).toMatchObject({
+    message: expect.stringContaining('设备文件已被修改'),
+  })
+  expect(await readFile(file, 'utf8')).toBe('external')
+})
+
+it.each([['Book-01', 'book-01'], ['../Book-01']])(
+  '拒绝名称有歧义或含路径的清单 %s',
+  async (...names) => {
+    const path = join(config.documents, '.txt2mobi.json')
+    const data = JSON.stringify(
+      Object.fromEntries(
+        names.map((name) => [name, { input: 'a', output: 'b' }]),
+      ),
+    )
+    await writeFile(path, data)
+    await expect(convertBooks(config)).rejects.toThrow('同步清单名称无效或重复')
+    expect(await readFile(path, 'utf8')).toBe(data)
+    expect(spawn).not.toHaveBeenCalled()
+  },
+)
+
+it('漫画单页链接失效时保留整本与清单，恢复后可继续增量同步', async () => {
+  simulateKindlegen()
+  const book = join(config.mangaStorage, 'Comic')
+  await mkdir(book)
+  const target = join(root, 'page.png')
+  const link = join(book, '2.PNG')
+  const page = await new Jimp({ width: 2, height: 3 }).getBuffer('image/png')
+  await writeFile(join(book, '1.png'), page)
+  await writeFile(target, page)
+  await symlink(target, link, 'file')
+  expect((await convertBooks(config)).synced).toBe(1)
+  const mobi = join(config.documents, 'Comic.mobi')
+  const manifest = join(config.documents, '.txt2mobi.json')
+  const original = await readFile(mobi)
+  const records = await readFile(manifest)
+  await rm(target)
+  spawn.mockClear()
+  expect(await convertBooks(config)).toMatchObject({
+    synced: 0,
+    errors: [
+      expect.objectContaining({ message: expect.stringContaining(link) }),
+    ],
+  })
+  expect(spawn).not.toHaveBeenCalled()
+  expect(await readFile(mobi)).toEqual(original)
+  expect(await readFile(manifest)).toEqual(records)
+  await mkdir(target)
+  expect(await convertBooks(config)).toMatchObject({
+    synced: 0,
+    errors: [
+      expect.objectContaining({ message: expect.stringContaining(link) }),
+    ],
+  })
+  await rm(target, { recursive: true })
+  await writeFile(target, page)
+  expect(await convertBooks(config)).toMatchObject({ existing: 1, errors: [] })
+  await rm(link)
+  expect(await convertBooks(config)).toMatchObject({ synced: 1, errors: [] })
+})
+
+it('漫画首轮仅有失效图片链接时报告错误，其他书仍可同步', async () => {
+  simulateKindlegen()
+  const book = join(config.mangaStorage, 'Album')
+  await mkdir(book)
+  const link = join(book, '1.jpeg')
+  await symlink(join(root, 'missing'), link, 'file')
+  await writeFile(join(config.novelStorage, 'Other.txt'), 'abc')
+  expect(await convertBooks(config)).toMatchObject({
+    synced: 1,
+    empty: 0,
+    errors: [
+      expect.objectContaining({ message: expect.stringContaining(link) }),
+    ],
+  })
+  expect(await readdir(config.documents)).not.toContain('Album.mobi')
 })
 
 it.skipIf(process.platform === 'win32')(

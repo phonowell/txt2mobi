@@ -39,8 +39,12 @@ export const splitText = async (
       const basename = `${name}-${String(index + 1).padStart(2, '0')}`
       const body = markdown ? part : formatHtmlLines(part).join('\n')
       const volume = body
-        ? await prepareVolume(config, manifest, basename, digest(body), () =>
-            writeHtml(config.temp, basename, body),
+        ? await prepareVolume(
+            config,
+            manifest,
+            basename,
+            digest(body),
+            (target) => writeHtml(config.temp, target, body),
           )
         : ('empty' as const)
       return { basename, volume }

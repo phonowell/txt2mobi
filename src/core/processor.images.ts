@@ -37,10 +37,10 @@ export const processImages = async (
     JSON.stringify([config.mangaMaxWidth, config.mangaQuality, pages]),
   )
   const name = basename(source)
-  return prepareVolume(config, manifest, name, input, async () => {
+  return prepareVolume(config, manifest, name, input, async (target) => {
     const html = await runBatch(
       images.map((path) => () => buildImageHtml(config, path)),
     )
-    return writeHtml(config.temp, name, html.join('\n'))
+    return writeHtml(config.temp, target, html.join('\n'))
   })
 }

@@ -11,7 +11,7 @@ import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { digest, saveManifest } from '../src/utils/manifest.js'
+import { digest } from '../src/utils/manifest.js'
 import { removeOrphaned } from '../src/utils/file.orphan.js'
 
 const config = {
@@ -44,10 +44,21 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true })
 })
 
+const writeManifestFixture = (
+  directory: string,
+  entries: Map<string, { input: string; output: string }>,
+) =>
+  writeFile(
+    join(directory, '.txt2mobi.json'),
+    JSON.stringify(Object.fromEntries(entries)),
+  )
+
+const empty = { volumes: new Set<string>(), novels: new Set<string>() }
+
 describe('removeOrphaned', () => {
   it('空源只清理清单中内容未变的 MOBI，保留所有阅读数据和外部书籍', async () => {
     const record = { input: digest('source'), output: digest('ours') }
-    await saveManifest(
+    await writeManifestFixture(
       config.documents,
       new Map([
         ['Series[1]', record],
@@ -65,7 +76,7 @@ describe('removeOrphaned', () => {
     for (const name of ['Series[1].sdr', 'Other.sdr', 'Unknown.sdr'])
       await mkdir(join(config.documents, name))
     vi.spyOn(console, 'warn').mockReturnValue(undefined)
-    await expect(removeOrphaned(config, new Set())).resolves.toBe(1)
+    await expect(removeOrphaned(config, empty)).resolves.toBe(1)
     expect((await readdir(config.documents)).sort()).toEqual([
       '.txt2mobi.json',
       'Changed.mobi',
@@ -85,11 +96,11 @@ describe('removeOrphaned', () => {
       'junction',
     )
     await writeFile(join(config.documents, 'Vol.1.mobi'), 'ours')
-    await saveManifest(
+    await writeManifestFixture(
       config.documents,
       new Map([['Vol.1', { input: digest('source'), output: digest('ours') }]]),
     )
-    expect(await removeOrphaned(config, new Set())).toBe(0)
+    expect(await removeOrphaned(config, empty)).toBe(0)
     expect(await readdir(config.documents)).toContain('Vol.1.mobi')
   })
 
@@ -99,7 +110,7 @@ describe('removeOrphaned', () => {
       const target = join(root, 'offline')
       await symlink(target, join(config.novelStorage, 'Vol.1.' + ext), 'file')
       const names = ['Vol.1-01', 'Vol.1-100', 'Vol.10-01']
-      await saveManifest(
+      await writeManifestFixture(
         config.documents,
         new Map(
           names.map((name) => [
@@ -110,18 +121,22 @@ describe('removeOrphaned', () => {
       )
       for (const name of names)
         await writeFile(join(config.documents, name + '.mobi'), 'ours')
-      expect(await removeOrphaned(config, new Set())).toBe(1)
+      expect(await removeOrphaned(config, empty)).toBe(1)
       expect((await readdir(config.documents)).sort()).toEqual([
         '.txt2mobi.json',
         'Vol.1-01.mobi',
         'Vol.1-100.mobi',
       ])
+      const processed = {
+        volumes: new Set(['vol.1-01']),
+        novels: new Set([join(config.novelStorage, 'Vol.1.' + ext)]),
+      }
       await mkdir(target)
-      expect(await removeOrphaned(config, new Set(['vol.1-01']))).toBe(0)
+      expect(await removeOrphaned(config, processed)).toBe(0)
       await rm(target, { recursive: true })
       await writeFile(target, 'a')
-      expect(await removeOrphaned(config, new Set())).toBe(0)
-      expect(await removeOrphaned(config, new Set(['vol.1-01']))).toBe(1)
+      expect(await removeOrphaned(config, empty)).toBe(0)
+      expect(await removeOrphaned(config, processed)).toBe(1)
       expect(await readdir(config.documents)).toContain('Vol.1-01.mobi')
     },
   )
@@ -134,7 +149,7 @@ describe('removeOrphaned', () => {
       await writeFile(join(config.documents, 'Book.mobi'), '')
       await mkdir(join(config.documents, 'Book.sdr'))
 
-      await removeOrphaned(config, new Set())
+      await removeOrphaned(config, empty)
       expect(warn).toHaveBeenCalledExactlyOnceWith(
         `! 跳过清理，找不到源目录 '${config[key]}'`,
       )
@@ -149,9 +164,29 @@ describe('removeOrphaned', () => {
     await rm(config.mangaStorage, { recursive: true })
     await writeFile(config.mangaStorage, '')
 
-    await expect(removeOrphaned(config, new Set())).rejects.toMatchObject({
+    await expect(removeOrphaned(config, empty)).rejects.toMatchObject({
       code: 'ENOTDIR',
       path: config.mangaStorage,
     })
   })
+})
+
+it('清理前新出现的普通小说仍保护未分卷的旧书，设备链接不跟随', async () => {
+  const original = join(root, 'external')
+  await writeFile(original, 'ours')
+  await writeFile(join(config.novelStorage, 'Book.txt'), 'new')
+  await writeFile(join(config.documents, 'Book-01.mobi'), 'ours')
+  await symlink(original, join(config.documents, 'Link.mobi'), 'file')
+  const record = { input: digest('abc'), output: digest('ours') }
+  await writeManifestFixture(
+    config.documents,
+    new Map([
+      ['Book-01', record],
+      ['Link', record],
+    ]),
+  )
+  expect(await removeOrphaned(config, empty)).toBe(0)
+  expect(await readdir(config.documents)).toEqual(
+    expect.arrayContaining(['Book-01.mobi', 'Link.mobi']),
+  )
 })
