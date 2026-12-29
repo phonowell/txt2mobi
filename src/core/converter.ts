@@ -2,20 +2,14 @@ import { basename } from 'node:path'
 import { runConcurrent } from 'fire-keeper'
 
 import { cleanMangaNames, cleanNovelNames } from '../utils/file.clean.js'
-import { isCurrent, moveToKindle } from '../utils/kindle.js'
+import { moveToKindle } from '../utils/kindle.js'
 import {
-  digest,
   fileDigest,
   loadManifest,
   saveManifest,
   type Manifest,
 } from '../utils/manifest.js'
-import { sortByBasename } from '../utils/format.js'
-import {
-  listImages,
-  listMangaDirectories,
-  listNovelFiles,
-} from '../utils/sources.js'
+import { listMangaDirectories, listNovelFiles } from '../utils/sources.js'
 import { bookNameKey } from '../utils/serial.js'
 
 import { processImages } from './processor.images.js'
@@ -29,10 +23,8 @@ const BOOK_CONCURRENCY = 3
 type Book = {
   source: string
   basename: string
-} & (
-  | { kind: 'manga' }
-  | { kind: 'novel'; input: string; existing: boolean; path: string | null }
-)
+  volume?: 'empty' | 'existing' | { input: string; path: string }
+}
 
 const prepareManga = async (config: Config): Promise<Book[]> => {
   await cleanMangaNames(config)
@@ -40,7 +32,6 @@ const prepareManga = async (config: Config): Promise<Book[]> => {
 
   return sources.map((source) => ({
     source,
-    kind: 'manga',
     basename: basename(source),
   }))
 }
@@ -57,11 +48,8 @@ const prepareNovels = async (
     BOOK_CONCURRENCY,
     sources.map((source) => async () => {
       try {
-        const volumes = await splitText(config, source, (name, input) =>
-          isCurrent(config, manifest, name, input),
-        )
+        const volumes = await splitText(config, source, manifest)
         return volumes.map((volume) => ({
-          kind: 'novel' as const,
           source,
           ...volume,
         }))
@@ -112,41 +100,24 @@ export const convertBooks = async (config: Config) => {
     BOOK_CONCURRENCY,
     ready.map((book) => async () => {
       try {
-        let input: string
-        let images: string[] = []
-        if (book.kind === 'manga') {
-          images = sortByBasename(await listImages(book.source))
-          const pages = []
-          for (const image of images) pages.push(await fileDigest(image))
-          input = digest(
-            JSON.stringify([config.mangaMaxWidth, config.mangaQuality, pages]),
-          )
-        } else input = book.input
-        if (
-          book.kind === 'novel'
-            ? book.existing
-            : images.length &&
-              (await isCurrent(config, manifest, book.basename, input))
-        ) {
+        const volume =
+          book.volume ?? (await processImages(config, book.source, manifest))
+        if (volume === 'existing') {
           existing += 1
           return
         }
-        const htmlPath =
-          book.kind === 'manga'
-            ? await processImages(config, book.source, images)
-            : book.path
-        if (!htmlPath) {
+        if (volume === 'empty') {
           empty += 1
           return
         }
-        const mobiPath = await convertToMobi(config, htmlPath)
+        const mobiPath = await convertToMobi(config, volume.path)
         const output = await fileDigest(mobiPath)
         await moveToKindle(
           config,
           mobiPath,
           manifest.get(book.basename)?.output,
         )
-        manifest.set(book.basename, { input, output })
+        manifest.set(book.basename, { input: volume.input, output })
         synced += 1
       } catch (error) {
         errors.push(error)

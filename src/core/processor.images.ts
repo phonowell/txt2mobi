@@ -1,4 +1,6 @@
 import { basename } from 'node:path'
+import { prepareVolume } from '../utils/kindle.js'
+import { digest, fileDigest, type Manifest } from '../utils/manifest.js'
 import { listImages } from '../utils/sources.js'
 import { runConcurrent } from 'fire-keeper'
 import { Jimp } from 'jimp'
@@ -25,15 +27,22 @@ const buildImageHtml = async (config: Config, imagePath: string) => {
 export const processImages = async (
   config: Config,
   source: string,
-  images?: string[],
+  manifest: Manifest,
 ) => {
-  const imagePaths = images ?? sortByBasename(await listImages(source))
-  if (!imagePaths.length) return null
+  const images = sortByBasename(await listImages(source))
+  if (!images.length) return 'empty' as const
 
-  const htmlElements = await runConcurrent(
-    IMAGE_CONCURRENCY,
-    imagePaths.map((imagePath) => () => buildImageHtml(config, imagePath)),
+  const pages = []
+  for (const image of images) pages.push(await fileDigest(image))
+  const input = digest(
+    JSON.stringify([config.mangaMaxWidth, config.mangaQuality, pages]),
   )
-
-  return writeHtml(config.temp, basename(source), htmlElements.join('\n'))
+  const name = basename(source)
+  return prepareVolume(config, manifest, name, input, async () => {
+    const html = await runConcurrent(
+      IMAGE_CONCURRENCY,
+      images.map((path) => () => buildImageHtml(config, path)),
+    )
+    return writeHtml(config.temp, name, html.join('\n'))
+  })
 }

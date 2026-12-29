@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isMissing } from './errors.js'
 
 type RecordEntry = { input: string; output: string }
 export type Manifest = Map<string, RecordEntry>
@@ -22,8 +23,7 @@ export const loadManifest = async (directory: string): Promise<Manifest> => {
   try {
     text = await readFile(path, 'utf8')
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT')
-      return new Map()
+    if (isMissing(error)) return new Map()
     throw error
   }
   const data = JSON.parse(text)

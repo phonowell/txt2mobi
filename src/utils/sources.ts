@@ -1,7 +1,8 @@
 import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isMissing } from './errors.js'
 
-export const isNovelFile = (name: string) => /\.(?:txt|md)$/i.test(name)
+const isNovelFile = (name: string) => /\.(?:txt|md)$/i.test(name)
 
 export const isMarkdown = (name: string) => /\.md$/i.test(name)
 
@@ -13,13 +14,7 @@ const listSources = async (
 ) => {
   const entries = await readdir(directory, { withFileTypes: true }).catch(
     (error: unknown) => {
-      if (
-        optional &&
-        error instanceof Error &&
-        'code' in error &&
-        error.code === 'ENOENT'
-      )
-        return []
+      if (optional && isMissing(error)) return []
       throw error
     },
   )
@@ -34,14 +29,7 @@ const listSources = async (
           try {
             if ((await stat(path))[check]()) return path
           } catch (error) {
-            if (
-              !(
-                error instanceof Error &&
-                'code' in error &&
-                error.code === 'ENOENT'
-              )
-            )
-              throw error
+            if (!isMissing(error)) throw error
           }
         }
         return null

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
+import { isMissing } from '../utils/errors.js'
 import { runConcurrent } from 'fire-keeper'
 import { Marked } from 'marked'
 
@@ -35,12 +36,7 @@ export const renderMarkdownVolumes = async (
         const mime = ext === 'png' ? 'png' : 'jpeg'
         token.href = `data:image/${mime};base64,${buffer.toString('base64')}`
       } catch (error) {
-        if (
-          error instanceof Error &&
-          'code' in error &&
-          error.code === 'ENOENT'
-        )
-          return
+        if (isMissing(error)) return
         throw error
       }
     })

@@ -1,11 +1,16 @@
 // vitest for processImages
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   mockListImages,
   mockWrite,
   setupProcessorMocks,
 } from './processor-test-utils.js'
+
+vi.mock(import('../src/utils/manifest.js'), async (original) => ({
+  ...(await original()),
+  fileDigest: (path: string) => Promise.resolve(path),
+}))
 
 setupProcessorMocks()
 
@@ -24,18 +29,18 @@ describe('processImages', () => {
   it('存在支持的图片格式时应写入 html 并返回目标路径', async () => {
     mockListImages.mockResolvedValueOnce(['img1.jpg', 'img2.JPEG'])
     const mod = await import('../src/core/processor.images.js')
-    const result = await mod.processImages(config, '/mock')
+    const result = await mod.processImages(config, '/mock', new Map())
 
-    expect(result).toBe('/tmp/mock.html')
+    expect(result).toMatchObject({ path: '/tmp/mock.html' })
     expect(mockWrite).toHaveBeenCalledTimes(1)
   })
 
-  it('无图片时应返回 null 且不写入 html', async () => {
+  it('无图片时应标记为空卷且不写入 html', async () => {
     mockListImages.mockResolvedValue([])
     const mod = await import('../src/core/processor.images.js')
-    const result = await mod.processImages(config, '/mock')
+    const result = await mod.processImages(config, '/mock', new Map())
 
-    expect(result).toBeNull()
+    expect(result).toBe('empty')
     expect(mockWrite).not.toHaveBeenCalled()
   })
 })

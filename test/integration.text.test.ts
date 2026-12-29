@@ -1,5 +1,5 @@
 // 真实 fs 集成测试：txt -> html（不 mock fire-keeper）
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -8,6 +8,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { splitText } from '../src/core/processor.text.js'
 
 import type { Config } from '../src/core/config.js'
+
+const htmlPath = ({
+  volume,
+}: Awaited<ReturnType<typeof splitText>>[number]) => {
+  if (typeof volume === 'string') throw new Error(volume)
+  return volume.path
+}
 
 let dir = ''
 
@@ -39,9 +46,9 @@ describe('splitText 集成', () => {
       'utf-8',
     )
 
-    const [volume] = await splitText(cfg, txtPath)
+    const volumes = await splitText(cfg, txtPath, new Map())
 
-    expect(volume?.path).toBe(join(dir, '小说-01.html'))
+    expect(volumes.map(htmlPath)[0]).toBe(join(dir, '小说-01.html'))
     const html = await readFile(join(dir, '小说-01.html'), 'utf-8')
     expect(html).toContain('lang="zh-cmn-Hans"')
     expect(html).toContain('<p>第一章 &lt;标题&gt; &amp; &quot;引号&quot;</p>')
@@ -49,14 +56,15 @@ describe('splitText 集成', () => {
     expect(html).not.toContain('封面')
   })
 
-  it('只有图片标记的 TXT 卷应返回 null 且不产生 html', async () => {
+  it('只有图片标记的 TXT 卷应标记为空卷且不产生 html', async () => {
     const cfg = await config()
     const txtPath = join(dir, '空.txt')
     await writeFile(txtPath, '![封面](a.png)', 'utf-8')
 
-    const [volume] = await splitText(cfg, txtPath)
+    const [result] = await splitText(cfg, txtPath, new Map())
 
-    expect(volume?.path).toBeNull()
+    expect(result?.volume).toBe('empty')
+    expect(await readdir(dir)).toEqual(['空.txt'])
   })
 })
 
@@ -64,12 +72,16 @@ it('TXT 按行分卷，保留顺序和两位卷号', async () => {
   const cfg = await config()
   const source = join(dir, '小说.txt')
   await writeFile(source, 'a\r\nb\nc')
-  const volumes = await splitText({ ...cfg, novelFileSize: 2 }, source)
-  expect(volumes.map((v) => v.path)).toEqual(
+  const volumes = await splitText(
+    { ...cfg, novelFileSize: 2 },
+    source,
+    new Map(),
+  )
+  expect(volumes.map(htmlPath)).toEqual(
     ['01', '02', '03'].map((n) => join(dir, `小说-${n}.html`)),
   )
   for (const [index, volume] of volumes.entries()) {
-    expect(await readFile(volume.path ?? '', 'utf8')).toContain(
+    expect(await readFile(htmlPath(volume), 'utf8')).toContain(
       `<p>${'abc'[index]}</p>`,
     )
   }
@@ -79,7 +91,9 @@ it('空小说无法分卷', async () => {
   const cfg = await config()
   const source = join(dir, '空.txt')
   await writeFile(source, '')
-  await expect(splitText(cfg, source)).rejects.toThrow('found no content')
+  await expect(splitText(cfg, source, new Map())).rejects.toThrow(
+    'found no content',
+  )
 })
 
 it('Markdown 按完整块分卷，并保留引用链接与本地插图', async () => {
@@ -105,11 +119,15 @@ it('Markdown 按完整块分卷，并保留引用链接与本地插图', async (
   await writeFile(source, markdown)
   await writeFile(join(cfg.novelStorage, 'cover.png'), 'image')
 
-  const volumes = await splitText({ ...cfg, novelFileSize: 18 }, source)
-  const html = await Promise.all(
-    volumes.map(({ path }) => readFile(path ?? '', 'utf8')),
+  const volumes = await splitText(
+    { ...cfg, novelFileSize: 18 },
+    source,
+    new Map(),
   )
-  expect(volumes[0]?.path).toBe(join(cfg.temp, '小说-01.html'))
+  const html = await Promise.all(
+    volumes.map((v) => readFile(htmlPath(v), 'utf8')),
+  )
+  expect(volumes.map(htmlPath)[0]).toBe(join(cfg.temp, '小说-01.html'))
   expect(html.length).toBeGreaterThan(1)
   expect(html.join('')).toContain('<h1>第一章</h1>')
   expect(html.join('')).toContain(
