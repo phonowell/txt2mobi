@@ -21,7 +21,7 @@ export const renderMarkdownVolumes = async (
   filePath: string,
   fileSize: number,
 ) => {
-  const tokens = markdown.lexer(content.replace(/^\uFEFF/, ''))
+  const tokens = markdown.lexer(content)
   const baseUrl = pathToFileURL(filePath).href
   const imageTasks: Array<() => Promise<void>> = []
   markdown.walkTokens(tokens, (token) => {

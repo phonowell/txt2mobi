@@ -4,9 +4,7 @@
     "url": "https://github.com/phonowell/txt2mobi/issues"
   },
   "dependencies": {
-    "chardet": "^2.2.0",
     "fire-keeper": "^0.0.240",
-    "iconv-lite": "^0.7.3",
     "jimp": "^1.7.0",
     "marked": "^18.4.0"
   },

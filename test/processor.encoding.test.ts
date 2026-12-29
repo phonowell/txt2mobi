@@ -1,65 +1,35 @@
-// vitest for fixEncoding
-import { describe, expect, it } from 'vitest'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it } from 'vitest'
+import { readNovel } from '../src/core/processor.encoding.js'
 
-import {
-  mockChardetDetect,
-  mockIconv,
-  mockRead,
-  mockWrite,
-  setupProcessorMocks,
-} from './processor-test-utils.js'
+let dir: string
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'txt2mobi-encoding-'))
+})
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true })
+})
 
-setupProcessorMocks()
+it.each([
+  ['你好世界', Buffer.from('c4e3bac3cac0bde7', 'hex')],
+  ['第一章 你好世界', Buffer.from('b5dad2bbd5c220c4e3bac3cac0bde7', 'hex')],
+  ['这是一个测试。', Buffer.from('d5e2cac7d2bbb8f6b2e2cad4a1a3', 'hex')],
+  ['你好', Buffer.from('你好')],
+  ['你好', Buffer.from('\uFEFF你好', 'utf16le')],
+  ['你好', Buffer.from('feff4f60597d', 'hex')],
+] as const)('正确读取 %s 并保留源字节', async (text, bytes) => {
+  const path = join(dir, 'book.txt')
+  await writeFile(path, bytes)
+  expect(await readNovel(path)).toBe(text)
+  expect(await readFile(path)).toEqual(bytes)
+})
 
-describe('readNovel', () => {
-  it('原始内容已是 UTF-8 时不改写文件', async () => {
-    const utf8Buffer = Buffer.from('你好，UTF-8', 'utf-8')
-    mockRead.mockResolvedValueOnce(utf8Buffer)
-    mockChardetDetect.mockReturnValueOnce('GB2312')
-
-    const mod = await import('../src/core/processor.encoding.js')
-    expect(await mod.readNovel('book.txt')).toContain('你好')
-
-    expect(mockWrite).not.toHaveBeenCalled()
-    expect(mockIconv.decode).not.toHaveBeenCalled()
-  })
-
-  it('检测误判为 UTF-8 但字节无效时仍尝试回退转码', async () => {
-    const gb2312Buffer = Buffer.from([0xc4, 0xe3, 0xba, 0xc3]) // "你好"
-    mockRead.mockResolvedValueOnce(gb2312Buffer)
-    mockChardetDetect.mockReturnValueOnce('UTF-8')
-    mockIconv.decode.mockImplementationOnce(
-      (_buffer: Buffer, encoding: string) => {
-        expect(encoding).toBe('gb18030')
-        return '你好'
-      },
-    )
-
-    const mod = await import('../src/core/processor.encoding.js')
-    expect(await mod.readNovel('book.txt')).toContain('你好')
-
-    expect(mockWrite).toHaveBeenCalledTimes(1)
-    expect(mockIconv.decode).toHaveBeenCalledWith(gb2312Buffer, 'gb18030')
-  })
-
-  it('首选编码失败后继续尝试后备编码', async () => {
-    const rawBuffer = Buffer.from([0x82, 0xb1, 0x82, 0xf1])
-    mockRead.mockResolvedValueOnce(rawBuffer)
-    mockChardetDetect.mockReturnValueOnce('gbk')
-    mockIconv.decode
-      .mockImplementationOnce((_buffer: Buffer, _encoding: string) => {
-        throw new Error('decode failed')
-      })
-      .mockImplementationOnce(() => '你好')
-
-    const mod = await import('../src/core/processor.encoding.js')
-    expect(await mod.readNovel('book.txt')).toContain('你好')
-
-    const attemptedEncodings = mockIconv.decode.mock.calls.map(
-      (call) => call[1],
-    )
-    expect(attemptedEncodings.length).toBeGreaterThan(1)
-    expect(attemptedEncodings).toContain('gb18030')
-    expect(mockWrite).toHaveBeenCalledTimes(1)
-  })
+it('截断的编码报告文件路径且不覆盖原件', async () => {
+  const path = join(dir, 'bad.md')
+  const bytes = Buffer.from([0x81])
+  await writeFile(path, bytes)
+  await expect(readNovel(path)).rejects.toThrow(path)
+  expect(await readFile(path)).toEqual(bytes)
 })

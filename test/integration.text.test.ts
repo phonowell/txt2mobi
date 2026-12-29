@@ -1,5 +1,5 @@
 // 真实 fs 集成测试：txt -> html（不 mock fire-keeper）
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -53,18 +53,20 @@ describe('splitText 集成', () => {
     expect(html).toContain('lang="zh-cmn-Hans"')
     expect(html).toContain('<p>第一章 &lt;标题&gt; &amp; &quot;引号&quot;</p>')
     expect(html).toContain('<p>第二行 $$</p>')
-    expect(html).not.toContain('封面')
+    expect(html).toContain('<p>![封面](a.png)</p>')
   })
 
-  it('只有图片标记的 TXT 卷应标记为空卷且不产生 html', async () => {
+  it('TXT 中的图片标记按原文保留', async () => {
     const cfg = await config()
     const txtPath = join(dir, '空.txt')
     await writeFile(txtPath, '![封面](a.png)', 'utf-8')
 
     const [result] = await splitText(cfg, txtPath, new Map())
 
-    expect(result?.volume).toBe('empty')
-    expect(await readdir(dir)).toEqual(['空.txt'])
+    expect(result?.volume).toBeDefined()
+    expect(await readFile(join(dir, '空-01.html'), 'utf8')).toContain(
+      '![封面](a.png)',
+    )
   })
 })
 

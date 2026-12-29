@@ -26,7 +26,6 @@ export const sortByBasename = (paths: string[]) =>
 // 文本格式化
 export const formatHtmlLines = (content: string) =>
   content
-    .replace(/!\[.*?\]\(.*?\)/g, '')
     .split('\n')
     .map((line) => {
       const trimmedLine = line.trim()
