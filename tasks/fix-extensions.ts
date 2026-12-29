@@ -17,11 +17,9 @@ export default async () => {
       const spec = declaration.getModuleSpecifier()
       if (!spec) continue
       const name = spec.getLiteralValue()
-      if (!/^(?:\.\.?|@)\//.test(name)) continue
+      if (!/^\.\.?\//.test(name)) continue
       if (/\.[jt]sx?$/.test(name)) continue
-      const base = name.startsWith('@/')
-        ? resolve('src', name.slice(2))
-        : resolve(dirname(path), name)
+      const base = resolve(dirname(path), name)
       const ext = ['.ts', '.tsx', '.js', '.jsx'].find((ext) =>
         existsSync(base + ext),
       )

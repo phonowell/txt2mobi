@@ -37,7 +37,7 @@ pnpm start
 
 ## 维护
 
-运行 `pnpm check` 检查代码、测试并构建。运行 `pnpm task` 可选择补全导入后缀、格式化、统一换行符或升级未锁定版本的依赖。前两项默认处理 `src/`，也可指定文件，例如 `pnpm task fix-extensions test/file.clean.test.ts`。
+运行 `pnpm check` 检查代码、测试并构建。运行 `pnpm task` 可选择补全相对路径的导入后缀、格式化、统一换行符或升级未锁定版本的依赖。前两项默认处理 `src/`，也可指定文件，例如 `pnpm task fix-extensions test/file.clean.test.ts`。
 
 ## 项目链接
 
