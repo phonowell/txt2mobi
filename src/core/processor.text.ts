@@ -1,4 +1,5 @@
-import { getBasename, runConcurrent } from 'fire-keeper'
+import { parse } from 'node:path'
+import { runConcurrent } from 'fire-keeper'
 
 import { createChunks } from '../utils/chunk.js'
 import { formatHtmlLines, writeHtml } from '../utils/format.js'
@@ -26,7 +27,7 @@ export const splitText = async (
   if (!content.trim() || !volumes.length)
     throw new Error(`found no content in '${source}'`)
 
-  const name = getBasename(source)
+  const { name } = parse(source)
   return runConcurrent(
     5,
     volumes.map((part, index) => async () => {

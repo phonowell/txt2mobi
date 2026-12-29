@@ -5,6 +5,8 @@ import {
   readFile,
   readdir,
   rm,
+  symlink,
+  readlink,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -327,3 +329,49 @@ it('设备上的书被替换后拒绝更新', async () => {
   })
   expect(await readFile(target, 'utf8')).toBe('external')
 })
+
+it('规范化名称时不替换失效链接', async () => {
+  simulateKindlegen()
+  const target = join(root, 'offline')
+  const link = join(config.novelStorage, 'Book.txt')
+  await symlink(target, link, 'file')
+  await writeFile(join(config.novelStorage, '[1]Book.txt'), 'abc')
+  expect((await convertBooks(config)).errors).toEqual([])
+  expect(await readlink(link)).toBe(target)
+  expect(await readdir(config.novelStorage)).toContain('Book 2.txt')
+})
+
+it.skipIf(process.platform === 'win32')(
+  '去除保留字符后一次规范化书名，重跑不换卷',
+  async () => {
+    simulateKindlegen()
+    await writeFile(join(config.novelStorage, 'Alpha | Beta.txt'), 'abc')
+    await mkdir(join(config.mangaStorage, 'Vol | 1'))
+    expect((await convertBooks(config)).synced).toBe(1)
+    expect(await readdir(config.novelStorage)).toEqual(['Alpha Beta.txt'])
+    expect(await readdir(config.mangaStorage)).toEqual(['Vol 1'])
+    const second = await convertBooks(config)
+    expect(second).toMatchObject({ synced: 0, existing: 1, errors: [] })
+    expect(await removeOrphaned(config, second.expected)).toBe(0)
+    expect(spawn).toHaveBeenCalledTimes(1)
+  },
+)
+
+it.skipIf(process.platform === 'win32')(
+  '反斜杠按文件名字符处理，规范化后避开同名原件',
+  async () => {
+    simulateKindlegen()
+    const original = join(config.novelStorage, 'A B.txt')
+    await writeFile(original, 'abc')
+    await writeFile(join(config.novelStorage, 'A \\ B.txt'), 'xyz')
+    expect(await convertBooks(config)).toMatchObject({ synced: 2, errors: [] })
+    expect(await readFile(original, 'utf8')).toBe('abc')
+    expect(await readFile(join(config.novelStorage, 'A B 2.txt'), 'utf8')).toBe(
+      'xyz',
+    )
+    expect(await convertBooks(config)).toMatchObject({
+      existing: 2,
+      errors: [],
+    })
+  },
+)
