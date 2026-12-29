@@ -93,6 +93,39 @@ describe('removeOrphaned', () => {
     expect(await readdir(config.documents)).toContain('Vol.1.mobi')
   })
 
+  it.each(['txt', 'MD'])(
+    '失效的 %s 链接保护同名分卷，恢复后可正常缩卷',
+    async (ext) => {
+      const target = join(root, 'offline')
+      await symlink(target, join(config.novelStorage, 'Vol.1.' + ext), 'file')
+      const names = ['Vol.1-01', 'Vol.1-100', 'Vol.10-01']
+      await saveManifest(
+        config.documents,
+        new Map(
+          names.map((name) => [
+            name,
+            { input: digest('source'), output: digest('ours') },
+          ]),
+        ),
+      )
+      for (const name of names)
+        await writeFile(join(config.documents, name + '.mobi'), 'ours')
+      expect(await removeOrphaned(config, new Set())).toBe(1)
+      expect((await readdir(config.documents)).sort()).toEqual([
+        '.txt2mobi.json',
+        'Vol.1-01.mobi',
+        'Vol.1-100.mobi',
+      ])
+      await mkdir(target)
+      expect(await removeOrphaned(config, new Set(['vol.1-01']))).toBe(0)
+      await rm(target, { recursive: true })
+      await writeFile(target, 'a')
+      expect(await removeOrphaned(config, new Set())).toBe(0)
+      expect(await removeOrphaned(config, new Set(['vol.1-01']))).toBe(1)
+      expect(await readdir(config.documents)).toContain('Vol.1-01.mobi')
+    },
+  )
+
   it.each(['mangaStorage', 'novelStorage'] as const)(
     '%s 缺失时告警并保留 Kindle 文件',
     async (key) => {

@@ -1,9 +1,9 @@
 import { readdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
 
 import { isMissing } from './errors.js'
 import { fileDigest, loadManifest, saveManifest } from './manifest.js'
-import { bookNameKey } from './serial.js'
+import { bookNameKey, isNovelFile, linkTarget } from './sources.js'
 
 import type { Config } from '../core/config.js'
 
@@ -36,6 +36,17 @@ export const removeOrphaned = async (
       // 扫描会跳过暂时失效的链接，清理时仍保护完整同名书籍。
       .map(({ name }) => bookNameKey(name)),
   )
+  // 扫描后链接可能恢复，不能仅凭清理时可读就认定本轮已完成分卷。
+  const skippedNovels = new Set<string>()
+  for (const entry of novelEntries) {
+    if (!entry.isSymbolicLink() || !isNovelFile(entry.name)) continue
+    const name = bookNameKey(parse(entry.name).name)
+    if (
+      !expected.has(name + '-01') ||
+      !(await linkTarget(join(config.novelStorage, entry.name)))?.isFile()
+    )
+      skippedNovels.add(name)
+  }
   const manifest = await loadManifest(config.documents)
   const present = new Set<string>()
   let removed = 0
@@ -45,7 +56,12 @@ export const removeOrphaned = async (
     const record = manifest.get(name)
     if (!record) continue
     const key = bookNameKey(name)
-    if (expected.has(key) || mangaNames.has(key)) {
+    const novel = /^(.*)-[0-9]{2,}$/s.exec(key)?.[1]
+    if (
+      expected.has(key) ||
+      mangaNames.has(key) ||
+      (novel !== undefined && skippedNovels.has(novel))
+    ) {
       present.add(name)
       continue
     }

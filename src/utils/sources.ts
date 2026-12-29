@@ -2,7 +2,7 @@ import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isMissing } from './errors.js'
 
-const isNovelFile = (name: string) => /\.(?:txt|md)$/i.test(name)
+export const isNovelFile = (name: string) => /\.(?:txt|md)$/i.test(name)
 
 export const isMarkdown = (name: string) => /\.md$/i.test(name)
 
@@ -26,11 +26,7 @@ const listSources = async (
         const path = join(directory, entry.name)
         if (entry[check]()) return path
         if (entry.isSymbolicLink()) {
-          try {
-            if ((await stat(path))[check]()) return path
-          } catch (error) {
-            if (!isMissing(error)) throw error
-          }
+          if ((await linkTarget(path))?.[check]()) return path
         }
         return null
       }),
@@ -49,3 +45,10 @@ export const listImages = (directory: string) =>
     (name) => !name.startsWith('.') && /\.(?:jpe?g|png)$/i.test(name),
     false,
   )
+export const bookNameKey = (name: string) => name.normalize('NFC').toLowerCase()
+
+export const linkTarget = (path: string) =>
+  stat(path).catch((error: unknown) => {
+    if (isMissing(error)) return null
+    throw error
+  })

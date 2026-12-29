@@ -9,8 +9,11 @@ import {
   saveManifest,
   type Manifest,
 } from '../utils/manifest.js'
-import { listMangaDirectories, listNovelFiles } from '../utils/sources.js'
-import { bookNameKey } from '../utils/serial.js'
+import {
+  bookNameKey,
+  listMangaDirectories,
+  listNovelFiles,
+} from '../utils/sources.js'
 
 import { processImages } from './processor.images.js'
 import { convertToMobi } from './processor.mobi.js'
@@ -20,13 +23,7 @@ import type { Config } from './config.js'
 
 const BOOK_CONCURRENCY = 3
 
-type Book = {
-  source: string
-  basename: string
-  volume?: 'empty' | 'existing' | { input: string; path: string }
-}
-
-const prepareManga = async (config: Config): Promise<Book[]> => {
+const prepareManga = async (config: Config) => {
   await cleanMangaNames(config)
   const sources = await listMangaDirectories(config.mangaStorage)
 
@@ -40,7 +37,7 @@ const prepareNovels = async (
   config: Config,
   errors: unknown[],
   manifest: Manifest,
-): Promise<Book[]> => {
+) => {
   await cleanNovelNames(config)
 
   const sources = await listNovelFiles(config.novelStorage)
@@ -69,7 +66,10 @@ export const convertBooks = async (config: Config) => {
     prepareManga(config),
     prepareNovels(config, errors, manifest),
   ])
-  const books = groups.flatMap((group) => {
+  type Book = Awaited<
+    ReturnType<typeof prepareManga | typeof prepareNovels>
+  >[number]
+  const books = groups.flatMap<Book>((group) => {
     if (group.status === 'fulfilled') return group.value
     errors.push(group.reason)
     return []
@@ -101,7 +101,9 @@ export const convertBooks = async (config: Config) => {
     ready.map((book) => async () => {
       try {
         const volume =
-          book.volume ?? (await processImages(config, book.source, manifest))
+          'volume' in book
+            ? book.volume
+            : await processImages(config, book.source, manifest)
         if (volume === 'existing') {
           existing += 1
           return
