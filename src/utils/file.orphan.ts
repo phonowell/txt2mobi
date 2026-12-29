@@ -1,8 +1,7 @@
 import { readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { getBasename } from 'fire-keeper'
-
+import { isMissing } from './errors.js'
 import { fileDigest, loadManifest, saveManifest } from './manifest.js'
 import { bookNameKey } from './serial.js'
 
@@ -12,7 +11,7 @@ const readSourceDirectory = async (directory: string) => {
   try {
     return await readdir(directory, { withFileTypes: true })
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+    if (isMissing(error)) {
       console.warn(`! 跳过清理，找不到源目录 '${directory}'`)
       return null
     }
@@ -34,11 +33,8 @@ export const removeOrphaned = async (
   const mangaNames = new Set(
     mangaEntries
       .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
-      // 旧版本曾将最后一个点之后的目录名当作扩展名移除。
-      .flatMap(({ name }) => [
-        bookNameKey(name),
-        bookNameKey(getBasename(name)),
-      ]),
+      // 扫描会跳过暂时失效的链接，清理时仍保护完整同名书籍。
+      .map(({ name }) => bookNameKey(name)),
   )
   const manifest = await loadManifest(config.documents)
   const present = new Set<string>()

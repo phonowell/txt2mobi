@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -69,6 +76,21 @@ describe('removeOrphaned', () => {
       'Series[1].sdr',
       'Unknown.sdr',
     ])
+  })
+
+  it('漫画链接暂时失效时保留完整同名的受管 MOBI', async () => {
+    await symlink(
+      join(root, 'offline'),
+      join(config.mangaStorage, 'Vol.1'),
+      'junction',
+    )
+    await writeFile(join(config.documents, 'Vol.1.mobi'), 'ours')
+    await saveManifest(
+      config.documents,
+      new Map([['Vol.1', { input: digest('source'), output: digest('ours') }]]),
+    )
+    expect(await removeOrphaned(config, new Set())).toBe(0)
+    expect(await readdir(config.documents)).toContain('Vol.1.mobi')
   })
 
   it.each(['mangaStorage', 'novelStorage'] as const)(

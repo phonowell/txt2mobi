@@ -107,6 +107,9 @@ describe('convertBooks', () => {
       await readFile(join(config.documents, 'Vol.1.mobi'), 'utf8'),
     ).toContain('data:image/jpeg;base64,')
     await expect(removeOrphaned(config, new Set(['vol.1']))).resolves.toBe(0)
+    expect(await readFile(join(config.documents, 'Vol.mobi'), 'utf8')).toBe(
+      'legacy',
+    )
     await expect(convertBooks(config)).resolves.toMatchObject({
       existing: 1,
       synced: 0,
@@ -269,7 +272,9 @@ it('仅更新改变的分卷，缩卷时保留阅读记录', async () => {
     await readFile(join(config.documents, 'Book-02.mobi'), 'utf8'),
   ).toContain('xyz')
   await writeFile(source, 'abc')
+  await mkdir(join(config.mangaStorage, 'Book-02.extra'))
   const result = await convertBooks(config)
+  expect(result.errors).toEqual([])
   expect(await removeOrphaned(config, result.expected)).toBe(1)
   expect((await readdir(config.documents)).sort()).toEqual([
     '.txt2mobi.json',
